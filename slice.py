@@ -89,6 +89,7 @@ for fp in feeds:
         r['trip_id']=P+t; r['route_id']=P+r['route_id']; r['service_id']=P+r['service_id']; r.pop('shape_id',None)
         W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','direction_id','block_id','wheelchair_accessible']).writerow(r)
     agf=list(R(z,'agency.txt'))
+    tr=list(R(z,'transfers.txt'))
     for b in useds:
         par={parent(stops[s]) for s in useds[b]} & stops.keys()
         for sid in useds[b]|par:
@@ -105,6 +106,15 @@ for fp in feeds:
             if r['service_id'] in used[b]: r=dict(r); r['service_id']=P+r['service_id']; W(b,'calendar.txt',list(cal[0].keys())).writerow(r)
         for r in cd:
             if r['service_id'] in used[b] and S8<=r['date']<=E8: r=dict(r); r['service_id']=P+r['service_id']; W(b,'calendar_dates.txt',['service_id','date','exception_type']).writerow(r)
+        # transfers.txt: station rules (minimum time, bans, 1.2) between stops of this region.
+        # Stop-to-stop rows only (route/trip ones the app does not read yet).
+        keep=useds[b]|par
+        for r in tr:
+            if r.get('from_route_id') or r.get('to_route_id') or r.get('from_trip_id') or r.get('to_trip_id'): continue
+            if r.get('transfer_type') not in ('2','3'): continue
+            if r.get('from_stop_id') in keep and r.get('to_stop_id') in keep:
+                W(b,'transfers.txt',['from_stop_id','to_stop_id','transfer_type','min_transfer_time']).writerow(
+                    {'from_stop_id':P+r['from_stop_id'],'to_stop_id':P+r['to_stop_id'],'transfer_type':r['transfer_type'],'min_transfer_time':r.get('min_transfer_time','')})
     print(name,'done',round(time.time()-T0),'s',flush=True)
 for fh,_ in writers.values(): fh.close()
 rep=[]
