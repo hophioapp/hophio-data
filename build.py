@@ -1,0 +1,56 @@
+# Nightly: download the Nordic timetables, cut them into regions, fold repeated runs, check each
+# region and write out/<country>-<region>.zip plus out/manifest.json. A region that fails a check
+# is left out (the app keeps yesterday's copy). usage: python3 -I build.py <workdir> [previous manifest.json]
+import sys,os,json,subprocess,zipfile,csv,io,hashlib,datetime,unicodedata,re,shutil,urllib.request
+HERE=os.path.dirname(os.path.abspath(__file__)); work=os.path.abspath(sys.argv[1]); prev={}
+if len(sys.argv)>2 and os.path.exists(sys.argv[2]):
+    prev={r['id']:r for r in json.load(open(sys.argv[2])).get('regions',[])}
+src=json.load(open(os.path.join(HERE,'sources.json'))); out=os.path.join(work,'out'); os.makedirs(out,exist_ok=True)
+today=datetime.date.today(); start=today.strftime('%Y%m%d'); problems=[]; regions=[]
+def slug(s):
+    s=s.replace('ø','o').replace('Ø','O').replace('æ','ae').replace('Æ','Ae')
+    s=unicodedata.normalize('NFKD',s).encode('ascii','ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+','-',s).strip('-')
+def fetch(url,path,gzip=False):
+    url=re.sub(r'\{(\w+)\}',lambda m: os.environ[m.group(1)],url)
+    cmd=['curl','-sSLf','--retry','3','--max-time','1800','-o',path,url]+(['--compressed'] if gzip else [])
+    subprocess.run(cmd,check=True)
+def check(zp):
+    z=zipfile.ZipFile(zp); n=lambda f: sum(1 for _ in io.TextIOWrapper(z.open(f),'utf-8'))-1
+    trips,stops=n('trips.txt'),n('stops.txt')
+    days={}
+    for r in csv.DictReader(io.TextIOWrapper(z.open('calendar_dates.txt'),'utf-8')) if 'calendar_dates.txt' in z.namelist() else []:
+        if r['exception_type']=='1': days.setdefault(r['date'],0); days[r['date']]+=1
+    runs_today=any(d==start for d in days) or 'calendar.txt' in z.namelist()
+    return trips,stops,runs_today
+for country,c in src.items():
+    d=os.path.join(work,country); os.makedirs(d,exist_ok=True); zips=[]
+    border=os.path.join(d,'borders.json'); fetch(c['borders']['url'],border)
+    for f in c['feeds']:
+        p=os.path.join(d,f['id']+'.zip')
+        try: fetch(f['url'],p,f.get('gzip',False)); zips.append(p)
+        except Exception as e: problems.append(f"{country}/{f['id']}: download failed ({e})")
+    if not zips: continue
+    cut=os.path.join(d,'cut'); shutil.rmtree(cut,ignore_errors=True)
+    env=dict(os.environ,START=start,DAYS='60')
+    subprocess.run([sys.executable,'-I',os.path.join(HERE,'slice.py'),country,border,c['borders']['name'],cut]+zips,check=True,env=env)
+    for fn in sorted(os.listdir(cut)):
+        if not fn.endswith('.zip'): continue
+        name=fn[:-4]; rid=slug(name if name.startswith(country+'_') else f'{country}-{name}').replace('_','-')
+        dst=os.path.join(out,rid+'.zip')
+        subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
+        trips,stops,ok_today=check(dst); size=os.path.getsize(dst)
+        why=None
+        if trips==0 or stops==0: why='empty'
+        elif not ok_today: why='no service today'
+        elif rid in prev and size < prev[rid]['bytes']*0.5: why=f"size fell from {prev[rid]['bytes']} to {size}"
+        if why:
+            problems.append(f'{rid}: {why} – not published'); os.remove(dst); continue
+        regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,
+                        'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
+                        'attribution':'; '.join(sorted({f['attribution'] for f in c['feeds']}))})
+    shutil.rmtree(d,ignore_errors=True)
+json.dump({'generated':datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),'validFrom':start,'days':60,
+           'regions':regions,'problems':problems},open(os.path.join(out,'manifest.json'),'w'),ensure_ascii=False,indent=1)
+print(f'{len(regions)} regions, {len(problems)} problems'); [print(' -',p) for p in problems]
+sys.exit(1 if not regions else 0)

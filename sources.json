@@ -1,0 +1,42 @@
+{
+  "fi": {
+    "borders": {"url": "https://geo.stat.fi/geoserver/tilastointialueet/wfs?service=WFS&version=2.0.0&request=GetFeature&typeName=tilastointialueet:maakunta1000k&outputFormat=json&srsName=EPSG:4326", "name": "nimi",
+                "attribution": "Region borders: Statistics Finland (CC BY 4.0)"},
+    "feeds": [
+      {"id": "hsl", "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip", "attribution": "HSL (CC BY 4.0)"},
+      {"id": "tampere", "url": "https://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip", "attribution": "Tampereen kaupunki / Nysse (CC BY 4.0)"},
+      {"id": "foli", "url": "https://data.foli.fi/gtfs/gtfs.zip", "attribution": "Föli (CC BY 4.0)"},
+      {"id": "vr", "url": "https://rata.digitraffic.fi/api/v1/trains/gtfs-all.zip", "gzip": true, "attribution": "Fintraffic / digitraffic.fi (CC BY 4.0)"},
+      {"id": "waltti203", "url": "https://tvv.fra1.digitaloceanspaces.com/203.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti207", "url": "https://tvv.fra1.digitaloceanspaces.com/207.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti209", "url": "https://tvv.fra1.digitaloceanspaces.com/209.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti211", "url": "https://tvv.fra1.digitaloceanspaces.com/211.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti217", "url": "https://tvv.fra1.digitaloceanspaces.com/217.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti219", "url": "https://tvv.fra1.digitaloceanspaces.com/219.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti221", "url": "https://tvv.fra1.digitaloceanspaces.com/221.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti223", "url": "https://tvv.fra1.digitaloceanspaces.com/223.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti225", "url": "https://tvv.fra1.digitaloceanspaces.com/225.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti227", "url": "https://tvv.fra1.digitaloceanspaces.com/227.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti229", "url": "https://tvv.fra1.digitaloceanspaces.com/229.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti231", "url": "https://tvv.fra1.digitaloceanspaces.com/231.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti232", "url": "https://tvv.fra1.digitaloceanspaces.com/232.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti237", "url": "https://tvv.fra1.digitaloceanspaces.com/237.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti239", "url": "https://tvv.fra1.digitaloceanspaces.com/239.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "waltti249", "url": "https://tvv.fra1.digitaloceanspaces.com/249.zip", "attribution": "Waltti (CC BY 4.0)"}
+    ]
+  },
+  "no": {
+    "borders": {"url": "https://raw.githubusercontent.com/robhop/fylker-og-kommuner/main/Fylker-S.geojson", "name": "name",
+                "attribution": "Region borders: Kartverket via robhop/fylker-og-kommuner"},
+    "feeds": [
+      {"id": "entur", "url": "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs.zip", "attribution": "Entur (NLOD)"}
+    ]
+  },
+  "se": {
+    "borders": {"url": "https://raw.githubusercontent.com/okfse/sweden-geojson/master/swedish_regions.geojson", "name": "name",
+                "attribution": "Region borders: okfse/sweden-geojson"},
+    "feeds": [
+      {"id": "sweden3", "url": "https://opendata.samtrafiken.se/gtfs-sweden/sweden.zip?key={TRAFIKLAB_SWEDEN3_KEY}", "gzip": true, "attribution": "Trafiklab / Samtrafiken (CC0)"}
+    ]
+  }
+}

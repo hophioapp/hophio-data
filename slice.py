@@ -1,0 +1,120 @@
+# Cut GTFS feeds into regions (one zip per region + trains + intercity).
+# usage: DAYS=60 START=20261129 python3 -I slice.py <country> <regions.geojson> <name_key> <outdir> <feed.zip> ...
+# A stop goes to the region its point is in; a trip to the region of most of its stops; trips over 3+ regions
+# and coaches (200-204) go to <country>_intercity; rail to <country>_trains (HSL commuter rail stays in Uusimaa;
+# VR's copy of it is dropped). Only services active in the window are kept; shapes are dropped; air is dropped.
+import sys,zipfile,csv,io,json,os,collections,datetime,time
+country,geo,key,out=sys.argv[1:5]; feeds=sys.argv[5:]
+T0=time.time()
+START=datetime.datetime.strptime(os.environ.get('START','20261129'),'%Y%m%d').date()
+END=START+datetime.timedelta(days=int(os.environ.get('DAYS','60')))
+S8,E8=START.strftime('%Y%m%d'),END.strftime('%Y%m%d')
+polys=[]
+for f in json.load(open(geo))['features']:
+    g=f['geometry']; ps=g['coordinates'] if g['type']=='MultiPolygon' else [g['coordinates']]
+    for p in ps:
+        ring=p[0]; xs=[c[0] for c in ring]; ys=[c[1] for c in ring]
+        polys.append((f['properties'][key],(min(xs),min(ys),max(xs),max(ys)),p))
+def inring(x,y,r):
+    c=False; j=len(r)-1
+    for i in range(len(r)):
+        xi,yi=r[i][0],r[i][1]; xj,yj=r[j][0],r[j][1]
+        if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi+1e-15)+xi: c=not c
+        j=i
+    return c
+cent={n:((b[0]+b[2])/2,(b[1]+b[3])/2) for n,b,_ in polys}
+def region(lat,lon):
+    for n,b,p in polys:
+        if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
+    return min(cent,key=lambda n:(cent[n][0]-lon)**2*0.3+(cent[n][1]-lat)**2)
+RAIL={'2','100','101','102','103','105','106','107','109','116','117'}
+AIR=lambda t: t.startswith('11') and len(t)==4
+COACH={'200','201','202','203','204'}
+def R(z,n):
+    return csv.DictReader(io.TextIOWrapper(z.open(n),'utf-8-sig')) if n in z.namelist() else iter(())
+stat=collections.Counter(); writers={}
+def W(b,fname,fields):
+    k=(b,fname)
+    if k not in writers:
+        d=f'{out}/{b}'; os.makedirs(d,exist_ok=True)
+        fh=open(f'{d}/{fname}','w',newline='',encoding='utf-8'); w=csv.DictWriter(fh,fields,extrasaction='ignore'); w.writeheader(); writers[k]=(fh,w)
+    return writers[k][1]
+for fp in feeds:
+    name=os.path.basename(fp)[:-4]; z=zipfile.ZipFile(fp); P=name+':'
+    act=set(); cal=list(R(z,'calendar.txt')); cd=list(R(z,'calendar_dates.txt'))
+    for r in cal:
+        if r['start_date']<=E8 and r['end_date']>=S8: act.add(r['service_id'])
+    for r in cd:
+        if r['exception_type']=='1' and S8<=r['date']<=E8: act.add(r['service_id'])
+    routes={r['route_id']:r for r in R(z,'routes.txt')}
+    trips={}
+    for r in R(z,'trips.txt'):
+        if r['service_id'] not in act: stat['drop_inactive']+=1; continue
+        rt=routes[r['route_id']]['route_type']
+        if AIR(rt): stat['drop_air']+=1; continue
+        if rt=='1501': stat['drop_demand_taxi']+=1; continue
+        if name=='vr' and rt=='109': stat['drop_vr_commuter_dup']+=1; continue
+        trips[r['trip_id']]=r
+    stops={r['stop_id']:r for r in R(z,'stops.txt')}
+    def parent(s): return (s.get('parent_station') or '').strip()
+    sreg={}
+    def sr(sid):
+        if sid not in sreg:
+            s=stops[sid]
+            if not s.get('stop_lat'): s=stops.get(parent(s),s)
+            sreg[sid]=region(float(s['stop_lat']),float(s['stop_lon']))
+        return sreg[sid]
+    treg=collections.defaultdict(collections.Counter)
+    with z.open('stop_times.txt') as f:
+        for r in csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')):
+            if r['trip_id'] in trips: treg[r['trip_id']][sr(r['stop_id'])]+=1
+    tb={}
+    for t,c in treg.items():
+        rt=routes[trips[t]['route_id']]['route_type']
+        if name=='hsl' and rt=='109': b='Uusimaa'
+        elif rt in RAIL: b=f'{country}_trains'
+        elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
+        else: b=c.most_common(1)[0][0]
+        tb[t]=b; stat['trips_'+b]+=1
+    useds=collections.defaultdict(set); used=collections.defaultdict(set); usedr=collections.defaultdict(set)
+    with z.open('stop_times.txt') as f:
+        rd=csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')); fl=rd.fieldnames
+        for r in rd:
+            b=tb.get(r['trip_id'])
+            if b is None: continue
+            useds[b].add(r['stop_id']); r['trip_id']=P+r['trip_id']; r['stop_id']=P+r['stop_id']
+            W(b,'stop_times.txt',fl).writerow(r)
+    for t,b in tb.items():
+        r=dict(trips[t]); usedr[b].add(r['route_id']); used[b].add(r['service_id'])
+        r['trip_id']=P+t; r['route_id']=P+r['route_id']; r['service_id']=P+r['service_id']; r.pop('shape_id',None)
+        W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','direction_id','block_id','wheelchair_accessible']).writerow(r)
+    agf=list(R(z,'agency.txt'))
+    for b in useds:
+        par={parent(stops[s]) for s in useds[b]} & stops.keys()
+        for sid in useds[b]|par:
+            r=dict(stops[sid]); r['stop_id']=P+sid; ps=parent(r); r['parent_station']=(P+ps) if ps in stops else ''
+            W(b,'stops.txt',['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']).writerow(r)
+        ags=set()
+        for rid in usedr[b]:
+            r=dict(routes[rid]); ags.add(r.get('agency_id','')); r['route_id']=P+rid; r['agency_id']=P+r.get('agency_id','')
+            W(b,'routes.txt',['route_id','agency_id','route_short_name','route_long_name','route_type','route_color','route_text_color']).writerow(r)
+        for a in agf:
+            if a.get('agency_id','') in ags:
+                a=dict(a); a['agency_id']=P+a.get('agency_id',''); W(b,'agency.txt',['agency_id','agency_name','agency_url','agency_timezone','agency_lang']).writerow(a)
+        for r in cal:
+            if r['service_id'] in used[b]: r=dict(r); r['service_id']=P+r['service_id']; W(b,'calendar.txt',list(cal[0].keys())).writerow(r)
+        for r in cd:
+            if r['service_id'] in used[b] and S8<=r['date']<=E8: r=dict(r); r['service_id']=P+r['service_id']; W(b,'calendar_dates.txt',['service_id','date','exception_type']).writerow(r)
+    print(name,'done',round(time.time()-T0),'s',flush=True)
+for fh,_ in writers.values(): fh.close()
+rep=[]
+for b in sorted(os.listdir(out)):
+    d=f'{out}/{b}'
+    if not os.path.isdir(d): continue
+    zp=f'{out}/{b}.zip'
+    with zipfile.ZipFile(zp,'w',zipfile.ZIP_DEFLATED) as zz:
+        for fn in os.listdir(d): zz.write(f'{d}/{fn}',fn)
+    cnt=lambda fn: sum(1 for _ in open(f'{d}/{fn}'))-1
+    rep.append((b,os.path.getsize(zp)/1e6,cnt('stops.txt'),cnt('trips.txt'),cnt('stop_times.txt')))
+for r in sorted(rep,key=lambda r:-r[1]): print(f'{r[0]:22} {r[1]:7.1f} MB  stops {r[2]:6} trips {r[3]:7} stop_times {r[4]:9}')
+print(dict(stat))
