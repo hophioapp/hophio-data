@@ -53,4 +53,9 @@ with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as out:
     for t in kept:
         for s,stop,a,d,p,o in rows[t]: w.writerow([t,a,d,stop,s,p,o])
     out.writestr('stop_times.txt',b.getvalue())
+    # The folded copies' ids, so live data that names any of them still finds the run (1.2).
+    b=io.StringIO(); w=csv.writer(b); w.writerow(['trip_id','alias_trip_id'])
+    for keep,ts in group.items():
+        for t in ts[1:]: w.writerow([keep,t])
+    out.writestr('trip_aliases.txt',b.getvalue())
 print(f'{src}: trips {len(rows)} -> {len(kept)}, merged calendars {len(union)}')
