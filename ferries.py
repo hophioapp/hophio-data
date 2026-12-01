@@ -65,8 +65,10 @@ def build(path, today=None, previous=None):
     put('agency.txt', ['agency_id', 'agency_name', 'agency_url', 'agency_timezone'],
         [['tallink', 'Tallink', 'https://www.tallink.com', 'Europe/Tallinn']])
     put('stops.txt', ['stop_id', 'stop_name', 'stop_lat', 'stop_lon'], [[p[0], p[1], p[2], p[3]] for p in PIERS.values()])
-    put('routes.txt', ['route_id', 'agency_id', 'route_short_name', 'route_long_name', 'route_type'],
-        [['tallink-shuttle', 'tallink', 'Tallink', 'Tallinn – Helsinki', '4']])
+    # boarding_lead_seconds (ours, read by the app): foot passengers' check-in closes 30 min before
+    # departure (tallink.com, "Check-in / boarding", 01.12.2026).
+    put('routes.txt', ['route_id', 'agency_id', 'route_short_name', 'route_long_name', 'route_type', 'boarding_lead_seconds'],
+        [['tallink-shuttle', 'tallink', 'Tallink', 'Tallinn – Helsinki', '4', '1800']])
     trips, times, dates = [], [], []
     for s in sorted(ss, key=lambda s: (s['departureIsoDate'], s['sailId'])):
         dep = datetime.datetime.fromisoformat(s['departureIsoDate'])
