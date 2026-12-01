@@ -58,7 +58,7 @@ try:
     n=ferries.build(dst, today=today, previous=(prev.get('ferry-tallinn-helsinki') or {}).get('trips'))
     regions.append({'id':'ferry-tallinn-helsinki','country':'ee','name':'Ferries Tallinn – Helsinki','bytes':os.path.getsize(dst),
                     'trips':n,'stops':len(ferries.PIERS),'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
-                    'attribution':'Tallink (booking timetables)'})
+                    'attribution':'Tallink, Viking Line, Eckerö Line (operators’ timetables)'})
 except Exception as e:
     problems.append(f'ferry-tallinn-helsinki: {e} – not published')
 json.dump({'generated':datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),'validFrom':start,'days':60,
