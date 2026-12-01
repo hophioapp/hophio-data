@@ -1,0 +1,431 @@
+{
+ "result": {
+  "dateHits": [
+   {
+    "date": "2026-12-03",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 3,
+         "instant": 1796283000000,
+         "localDate": "2026-12-03",
+         "localDateTime": "2026-12-03T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 3,
+         "instant": 1796274000000,
+         "localDate": "2026-12-03",
+         "localDateTime": "2026-12-03T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742445",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 3,
+         "instant": 1796319000000,
+         "localDate": "2026-12-03",
+         "localDateTime": "2026-12-03T19:30:00",
+         "localTime": "19:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 3,
+         "instant": 1796310000000,
+         "localDate": "2026-12-03",
+         "localDateTime": "2026-12-03T17:00:00",
+         "localTime": "17:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330761461",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-04",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 4,
+         "instant": 1796407200000,
+         "localDate": "2026-12-04",
+         "localDateTime": "2026-12-04T20:00:00",
+         "localTime": "20:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 4,
+         "instant": 1796398200000,
+         "localDate": "2026-12-04",
+         "localDateTime": "2026-12-04T17:30:00",
+         "localTime": "17:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330911886",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 4,
+         "instant": 1796382900000,
+         "localDate": "2026-12-04",
+         "localDateTime": "2026-12-04T13:15:00",
+         "localTime": "13:15:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 4,
+         "instant": 1796373900000,
+         "localDate": "2026-12-04",
+         "localDateTime": "2026-12-04T10:45:00",
+         "localTime": "10:45:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330911853",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-05",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 5,
+         "instant": 1796455800000,
+         "localDate": "2026-12-05",
+         "localDateTime": "2026-12-05T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 5,
+         "instant": 1796446800000,
+         "localDate": "2026-12-05",
+         "localDateTime": "2026-12-05T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742583",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 5,
+         "instant": 1796491800000,
+         "localDate": "2026-12-05",
+         "localDateTime": "2026-12-05T19:30:00",
+         "localTime": "19:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 5,
+         "instant": 1796482800000,
+         "localDate": "2026-12-05",
+         "localDateTime": "2026-12-05T17:00:00",
+         "localTime": "17:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330761482",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-06",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 6,
+         "instant": 1796542200000,
+         "localDate": "2026-12-06",
+         "localDateTime": "2026-12-06T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 6,
+         "instant": 1796533200000,
+         "localDate": "2026-12-06",
+         "localDateTime": "2026-12-06T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742606",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 7,
+         "instant": 1796596200000,
+         "localDate": "2026-12-07",
+         "localDateTime": "2026-12-07T00:30:00",
+         "localTime": "00:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 6,
+         "instant": 1796588100000,
+         "localDate": "2026-12-06",
+         "localDateTime": "2026-12-06T22:15:00",
+         "localTime": "22:15:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7331036439",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 6,
+         "instant": 1796572800000,
+         "localDate": "2026-12-06",
+         "localDateTime": "2026-12-06T18:00:00",
+         "localTime": "18:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 6,
+         "instant": 1796563800000,
+         "localDate": "2026-12-06",
+         "localDateTime": "2026-12-06T15:30:00",
+         "localTime": "15:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7331036804",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-07",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 7,
+         "instant": 1796628600000,
+         "localDate": "2026-12-07",
+         "localDateTime": "2026-12-07T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 7,
+         "instant": 1796619600000,
+         "localDate": "2026-12-07",
+         "localDateTime": "2026-12-07T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742094",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 7,
+         "instant": 1796664600000,
+         "localDate": "2026-12-07",
+         "localDateTime": "2026-12-07T19:30:00",
+         "localTime": "19:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 7,
+         "instant": 1796655600000,
+         "localDate": "2026-12-07",
+         "localDateTime": "2026-12-07T17:00:00",
+         "localTime": "17:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330761356",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-08",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 8,
+         "instant": 1796715000000,
+         "localDate": "2026-12-08",
+         "localDateTime": "2026-12-08T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 8,
+         "instant": 1796706000000,
+         "localDate": "2026-12-08",
+         "localDateTime": "2026-12-08T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742248",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 8,
+         "instant": 1796751000000,
+         "localDate": "2026-12-08",
+         "localDateTime": "2026-12-08T19:30:00",
+         "localTime": "19:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 8,
+         "instant": 1796742000000,
+         "localDate": "2026-12-08",
+         "localDateTime": "2026-12-08T17:00:00",
+         "localTime": "17:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330761386",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-12-09",
+    "hits": [
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 9,
+         "instant": 1796801400000,
+         "localDate": "2026-12-09",
+         "localDateTime": "2026-12-09T09:30:00",
+         "localTime": "09:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 9,
+         "instant": 1796792400000,
+         "localDate": "2026-12-09",
+         "localDateTime": "2026-12-09T07:00:00",
+         "localTime": "07:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330742316",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     },
+     {
+      "booking": {
+       "outwardJourney": {
+        "arrivalDate": {
+         "dayInMonth": 9,
+         "instant": 1796837400000,
+         "localDate": "2026-12-09",
+         "localDateTime": "2026-12-09T19:30:00",
+         "localTime": "19:30:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "arrivalPort": "HEL",
+        "departureDate": {
+         "dayInMonth": 9,
+         "instant": 1796828400000,
+         "localDate": "2026-12-09",
+         "localDateTime": "2026-12-09T17:00:00",
+         "localTime": "17:00:00",
+         "timeZoneInfo": "Europe/Helsinki"
+        },
+        "departureKey": "7330761437",
+        "departurePort": "TAL",
+        "ship": "VX"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

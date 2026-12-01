@@ -15,6 +15,9 @@ class FerryScriptTests(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         os.environ['FERRY_SOURCE_DIR'] = self.dir
         self.data = {n: load('fixture-' + n) for n in ('tallink-tal-hel.json', 'tallink-hel-tal.json')}
+        for f in sorted(os.listdir(FIX)):
+            if f.startswith('fixture-viking-'): self.data[f[len('fixture-'):]] = load(f)
+        with open(os.path.join(FIX, 'fixture-eckero-soidugraafik.html'), encoding='utf-8') as f: self.eckero = f.read()
         self.write()
 
     def tearDown(self):
@@ -23,6 +26,7 @@ class FerryScriptTests(unittest.TestCase):
     def write(self):
         for n, d in self.data.items():
             with open(os.path.join(self.dir, n), 'w') as f: json.dump(d, f)
+        with open(os.path.join(self.dir, 'eckero.html'), 'w', encoding='utf-8') as f: f.write(self.eckero)
 
     def build(self, previous=None):
         out = os.path.join(self.dir, 'out.zip')
@@ -70,7 +74,8 @@ class FerryScriptTests(unittest.TestCase):
 
     def test_empty_is_refused(self):
         for d in self.data.values():
-            for v in d['trips'].values(): v['outwards'] = []
+            for v in d.get('trips', {}).values(): v['outwards'] = []
+            for dh in d.get('result', {}).get('dateHits', []): dh['hits'] = []
         self.write()
         with self.assertRaises(ferries.FerryError): self.build()
 
@@ -80,6 +85,68 @@ class FerryScriptTests(unittest.TestCase):
 
     def test_arrival_before_departure_is_refused(self):
         s = self.first()[0]; s['arrivalIsoDate'] = s['departureIsoDate'][:11] + '00:01'; self.write()
+        with self.assertRaises(ferries.FerryError): self.build()
+
+    # Viking Line (the same rule: every change noticed and applied, a broken answer refused).
+    def viking(self):
+        return self.data['viking-TAL-HEL-2026-12-03.json']['result']['dateHits'][0]['hits']
+
+    def test_viking_sailings_are_read(self):
+        _, t = self.build()
+        o = self.viking()[0]['booking']['outwardJourney']
+        self.assertEqual(t[(f"viking-{o['departureKey']}", '1')], o['departureDate']['localDateTime'][11:16] + ':00')
+
+    def test_viking_changed_time_is_applied(self):
+        o = self.viking()[0]['booking']['outwardJourney']
+        o['departureDate']['localDateTime'] = o['departureDate']['localDateTime'][:11] + '06:10:00'
+        self.write()
+        _, t = self.build()
+        self.assertEqual(t[(f"viking-{o['departureKey']}", '1')], '06:10:00')
+
+    def test_viking_cancelled_sailing_disappears(self):
+        gone = self.viking().pop(0)['booking']['outwardJourney']['departureKey']; self.write()
+        _, t = self.build()
+        self.assertNotIn((f'viking-{gone}', '1'), t)
+
+    def test_viking_unknown_port_is_refused(self):
+        self.viking()[0]['booking']['outwardJourney']['departurePort'] = 'TKU'; self.write()
+        with self.assertRaises(ferries.FerryError): self.build()
+
+    def test_viking_broken_answer_is_refused(self):
+        self.data['viking-TAL-HEL-2026-12-03.json'] = {'status': 'error'}; self.write()
+        with self.assertRaises(ferries.FerryError): self.build()
+
+    # Eckerö Line: the weekly table and its exceptions on the timetable page.
+    def test_eckero_sailings_are_read(self):
+        _, t = self.build()
+        self.assertEqual(t[('eckero-202612040900h', '1')], '09:00:00')     # Fri 09.00 Helsinki → Tallinn
+        self.assertEqual(t[('eckero-202612050600t', '1')], '06:00:00')     # Sat 06.00 Tallinn → Helsinki (E-L)
+        self.assertNotIn(('eckero-202612060600t', '1'), t)                 # not on Sunday
+
+    def test_eckero_changed_time_is_applied(self):
+        self.eckero = self.eckero.replace('09.00', '09.10'); self.write()
+        _, t = self.build()
+        self.assertEqual(t[('eckero-202612040910h', '1')], '09:10:00')
+        self.assertNotIn(('eckero-202612040900h', '1'), t)
+
+    def test_eckero_new_exception_is_applied(self):
+        self.eckero = self.eckero.replace('31.12.26 kel 21.40', '04.12.26 kell 09.00'); self.write()
+        _, t = self.build()
+        self.assertNotIn(('eckero-202612040900h', '1'), t)
+        self.assertIn(('eckero-202612050900h', '1'), t)
+
+    def test_eckero_holiday_span_is_skipped(self):
+        _, t = self.build()
+        self.assertIn(('eckero-202612240900h', '1'), t)
+        self.assertNotIn(('eckero-202612241515h', '1'), t)
+        self.assertNotIn(('eckero-202612250900h', '1'), t)
+
+    def test_eckero_changed_page_is_refused(self):
+        self.eckero = self.eckero.replace('ERANDID GRAAFIKUS', 'Erandid'); self.write()
+        with self.assertRaises(ferries.FerryError): self.build()
+
+    def test_eckero_unknown_days_are_refused(self):
+        self.eckero = self.eckero.replace('E-R &amp; P', 'E-X &amp; P').replace('E-R & P', 'E-X & P'); self.write()
         with self.assertRaises(ferries.FerryError): self.build()
 
 if __name__ == '__main__':
