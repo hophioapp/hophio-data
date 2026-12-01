@@ -91,9 +91,15 @@ def viking_sailings(today):
             for dh in hits:
                 for h in dh.get('hits', []):
                     o = ((h.get('booking') or {}).get('outwardJourney')) or {}
+                    # Only Viking XPRS runs the Tallinn–Helsinki shuttle; another ship here is a cruise
+                    # (01.12: Viking Cinderella, "cannot be booked online") – skipped on purpose.
+                    if o.get('ship') and o.get('ship') not in VIKING_SHIPS: continue
                     try:
                         dep, arr = o['departureDate']['localDateTime'], o['arrivalDate']['localDateTime']
-                        key, pf, pt = o['departureKey'], o['departurePort'], o['arrivalPort']
+                        pf, pt = o['departurePort'], o['arrivalPort']
+                        # No key when booking has closed (today's sailing, "Broneerimine suletud", 01.12):
+                        # the sailing still runs – its own id from the time and the ports.
+                        key = o.get('departureKey') or f"{dep[:16].replace('-', '').replace(':', '').replace('T', '')}{pf}{pt}"
                     except (KeyError, TypeError):
                         raise FerryError(f'viking sailing without its times / ports: {str(o)[:200]}')
                     if pf in VIKING_SKIP or pt in VIKING_SKIP: continue

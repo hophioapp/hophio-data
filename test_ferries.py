@@ -112,6 +112,23 @@ class FerryScriptTests(unittest.TestCase):
         self.viking()[0]['booking']['outwardJourney']['departurePort'] = 'TKU'; self.write()
         with self.assertRaises(ferries.FerryError): self.build()
 
+    def test_viking_other_ship_is_skipped(self):
+        o = self.viking()[0]['booking']['outwardJourney']
+        key = o['departureKey']; o['ship'] = 'CI'; del o['departureKey']; self.write()
+        _, t = self.build()
+        self.assertNotIn((f'viking-{key}', '1'), t)
+
+    def test_viking_closed_booking_keeps_the_sailing(self):
+        o = self.viking()[0]['booking']['outwardJourney']; del o['departureKey']; self.write()
+        _, t = self.build()
+        dep = o['departureDate']['localDateTime']
+        key = dep[:16].replace('-', '').replace(':', '').replace('T', '') + o['departurePort'] + o['arrivalPort']
+        self.assertEqual(t[(f'viking-{key}', '1')], dep[11:16] + ':00')
+
+    def test_viking_without_times_is_refused(self):
+        del self.viking()[0]['booking']['outwardJourney']['departureDate']; self.write()
+        with self.assertRaises(ferries.FerryError): self.build()
+
     def test_viking_broken_answer_is_refused(self):
         self.data['viking-TAL-HEL-2026-12-03.json'] = {'status': 'error'}; self.write()
         with self.assertRaises(ferries.FerryError): self.build()
