@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Previous manifest
         run: curl -sSLf -o prev.json https://github.com/${{ github.repository }}/releases/download/latest/manifest.json || echo '{}' > prev.json
+      - name: Ferry script tests (a change must be noticed, a broken page refused)
+        run: python3 test_ferries.py
       - name: Build regions
         env:
           TRAFIKLAB_SWEDEN3_KEY: ${{ secrets.TRAFIKLAB_SWEDEN3_KEY }}
