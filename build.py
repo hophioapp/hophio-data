@@ -2,6 +2,7 @@
 # region and write out/<country>-<region>.zip plus out/manifest.json. A region that fails a check
 # is left out (the app keeps yesterday's copy). usage: python3 -I build.py <workdir> [previous manifest.json]
 import sys,os,json,subprocess,zipfile,csv,io,hashlib,datetime,unicodedata,re,shutil,urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 HERE=os.path.dirname(os.path.abspath(__file__)); work=os.path.abspath(sys.argv[1]); prev={}
 if len(sys.argv)>2 and os.path.exists(sys.argv[2]):
     prev={r['id']:r for r in json.load(open(sys.argv[2])).get('regions',[])}
@@ -50,6 +51,16 @@ for country,c in src.items():
                         'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
                         'attribution':'; '.join(sorted({f['attribution'] for f in c['feeds']}))})
     shutil.rmtree(d,ignore_errors=True)
+# Ferries Tallinn – Helsinki from the operators' booking timetables (ferries.py, 1.2).
+try:
+    import ferries
+    dst=os.path.join(out,'ferry-tallinn-helsinki.zip')
+    n=ferries.build(dst, today=today, previous=(prev.get('ferry-tallinn-helsinki') or {}).get('trips'))
+    regions.append({'id':'ferry-tallinn-helsinki','country':'ee','name':'Ferries Tallinn – Helsinki','bytes':os.path.getsize(dst),
+                    'trips':n,'stops':len(ferries.PIERS),'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
+                    'attribution':'Tallink (booking timetables)'})
+except Exception as e:
+    problems.append(f'ferry-tallinn-helsinki: {e} – not published')
 json.dump({'generated':datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),'validFrom':start,'days':60,
            'regions':regions,'problems':problems},open(os.path.join(out,'manifest.json'),'w'),ensure_ascii=False,indent=1)
 print(f'{len(regions)} regions, {len(problems)} problems'); [print(' -',p) for p in problems]
