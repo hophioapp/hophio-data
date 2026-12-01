@@ -2,7 +2,7 @@
 # usage: DAYS=60 START=20261129 python3 -I slice.py <country> <regions.geojson> <name_key> <outdir> <feed.zip> ...
 # A stop goes to the region its point is in; a trip to the region of most of its stops; trips over 3+ regions
 # and coaches (200-204) go to <country>_intercity; rail to <country>_trains (HSL commuter rail stays in Uusimaa;
-# VR's copy of it is dropped). Only services active in the window are kept; shapes are dropped; air is dropped.
+# VR's copy of it inside Uusimaa is dropped). Only services active in the window are kept; shapes are dropped; air is dropped.
 import sys,zipfile,csv,io,json,os,collections,datetime,time
 country,geo,key,out=sys.argv[1:5]; feeds=sys.argv[5:]
 T0=time.time()
@@ -53,7 +53,6 @@ for fp in feeds:
         rt=routes[r['route_id']]['route_type']
         if AIR(rt): stat['drop_air']+=1; continue
         if rt=='1501': stat['drop_demand_taxi']+=1; continue
-        if name=='vr' and rt=='109': stat['drop_vr_commuter_dup']+=1; continue
         trips[r['trip_id']]=r
     stops={r['stop_id']:r for r in R(z,'stops.txt')}
     def parent(s): return (s.get('parent_station') or '').strip()
@@ -71,6 +70,9 @@ for fp in feeds:
     tb={}
     for t,c in treg.items():
         rt=routes[trips[t]['route_id']]['route_type']
+        # VR's commuter trains (109) that stay inside Uusimaa are HSL's own (in the HSL file);
+        # the ones beyond (R/T to Riihimäki, Tampere's M/O, H, G…) are kept (02.12 audit).
+        if name=='vr' and rt=='109' and set(c)=={'Uusimaa'}: stat['drop_vr_commuter_dup']+=1; continue
         if name=='hsl' and rt=='109': b='Uusimaa'
         elif rt in RAIL: b=f'{country}_trains'
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
