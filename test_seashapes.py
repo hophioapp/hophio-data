@@ -56,5 +56,19 @@ class SeaShapes(unittest.TestCase):
         self.assertTrue(read(self.z, 'shapes.txt'))
         self.assertNotEqual(before, open(self.z, 'rb').read())
 
+class OperatorShapes(unittest.TestCase):
+    def test_operator_shape_replaced_only_when_every_hop_is_on_a_lane(self):
+        d = tempfile.mkdtemp(); z = os.path.join(d, 'r.zip'); gtfs(z, with_d=True)
+        # Give every ferry trip an operator shape first.
+        zz = zipfile.ZipFile(z); files = {n: zz.read(n).decode() for n in zz.namelist()}; zz.close()
+        files['trips.txt'] = files['trips.txt'].replace('F,S,t1,', 'F,S,t1,op').replace('F,S,t2,', 'F,S,t2,op').replace('F,S,t3,', 'F,S,t3,op2')
+        files['shapes.txt'] = 'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nop,59.4,18.3,0\nop,59.4,18.42,1\nop2,59.4,18.42,0\nop2,59.6,18.9,1\n'
+        with zipfile.ZipFile(z, 'w') as w:
+            for n, t in files.items(): w.writestr(n, t)
+        S.rewrite(z, S.Lanes([LANE]))
+        trips = {t['trip_id']: t['shape_id'] for t in read(z, 'trips.txt')}
+        self.assertTrue(trips['t1'].startswith('sea_'), 'A→B→C all on the lane: the lane wins')
+        self.assertEqual(trips['t3'], 'op2', 'C→D has no lane: the operator shape stays')
+
 if __name__ == '__main__':
     unittest.main()

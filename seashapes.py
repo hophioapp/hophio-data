@@ -82,7 +82,11 @@ def rewrite(zpath, lanes):
     routes = {r['route_id']: r for r in read('routes.txt')}
     ferry = {k for k, r in routes.items() if r.get('route_type') in FERRY_TYPES}
     trips = read('trips.txt')
-    todo = {t['trip_id'] for t in trips if t['route_id'] in ferry and not (t.get('shape_id') or '').strip()}
+    # Every ferry trip: one without a shape gets the lanes (straight where there is none); one
+    # with the operator's shape gets them only when EVERY hop is on an OSM lane (02.12: Sweden's
+    # operator shapes are coarse zigzags across islands – the map's ferry lines are better).
+    todo = {t['trip_id'] for t in trips if t['route_id'] in ferry}
+    had = {t['trip_id'] for t in trips if t['trip_id'] in todo and (t.get('shape_id') or '').strip()}
     if not todo:
         return 0, 0
     stops = {s['stop_id']: (float(s['stop_lat']), float(s['stop_lon'])) for s in read('stops.txt') if s.get('stop_lat')}
@@ -95,17 +99,23 @@ def rewrite(zpath, lanes):
         if ids not in shape_of:
             pts = [p for p in (stops.get(i) for i in ids) if p]
             line = [pts[0]] if pts else []
+            all_on_lanes = True
             for a, b in zip(pts, pts[1:]):
                 hops += 1
                 part = lanes.hop(a, b)
                 if part: matched += 1; line += part
+                else: all_on_lanes = False
                 line.append(b)
             sid = 'sea_' + hashlib.sha1('|'.join(ids).encode()).hexdigest()[:12]
-            shape_of[ids] = sid
+            shape_of[ids] = (sid, all_on_lanes)
             shapes[sid] = line
-        shape_of[t] = shape_of[ids]
+        sid, full = shape_of[ids]
+        if t not in had or full: shape_of[t] = sid
+    used = set()
     for t in trips:
-        if t['trip_id'] in shape_of: t['shape_id'] = shape_of[t['trip_id']]
+        v = shape_of.get(t['trip_id'])
+        if isinstance(v, str): t['shape_id'] = v; used.add(v)
+    shapes = {k: v for k, v in shapes.items() if k in used}
     # Rewrite: trips.txt with shape ids, shapes.txt with the sea lanes added.
     tmp = zpath + '.tmp'
     with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as out:

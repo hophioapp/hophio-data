@@ -39,6 +39,9 @@ for country,c in src.items():
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),'--fetch',BOXES[country],lanes],check=True,timeout=1500)
     except Exception as e:
         lanes=None; print(f'warning: {country}: OSM ferry lanes not fetched ({e}) – ferries stay straight')
+    if lanes:   # published beside the regions (checking the lanes, 02.12); the app ignores it
+        import zipfile as _z
+        with _z.ZipFile(os.path.join(out,f'osm-ferry-lanes-{country}.zip'),'w',_z.ZIP_DEFLATED) as zz: zz.write(lanes,'ferry-lanes.json')
     cut=os.path.join(d,'cut'); shutil.rmtree(cut,ignore_errors=True)
     env=dict(os.environ,START=start,DAYS='60')
     subprocess.run([sys.executable,'-I',os.path.join(HERE,'slice.py'),country,border,c['borders']['name'],cut]+zips,check=True,env=env)
