@@ -19,6 +19,19 @@ PIERS = {
     'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1513, 24.9147),
     'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1663, 24.9604),
 }
+# The sea lanes (02.12, owner: the dashed line should follow the ships, not cut straight
+# across): approximate waypoints out of Tallinn bay, across the gulf, and into Helsinki – the
+# West Harbour (T2) past Särkkä, Katajanokka through the Kustaanmiekka strait.
+LANE_TALLINN = {'TAL-A': [(59.4435, 24.7655), (59.4510, 24.7660)], 'TAL-D': [(59.4405, 24.7735), (59.4480, 24.7700), (59.4510, 24.7660)]}
+LANE_SEA = [(59.4700, 24.7560), (59.5200, 24.7650), (59.6200, 24.8000), (59.8000, 24.8600), (59.9800, 24.9100)]
+LANE_HELSINKI = {'HEL-T2': [(60.0900, 24.9300), (60.1250, 24.9250), (60.1420, 24.9180), (60.1513, 24.9147)],
+                 'HEL-KAT': [(60.0900, 24.9600), (60.1300, 24.9820), (60.1410, 24.9850), (60.1540, 24.9750), (60.1663, 24.9604)]}
+
+def lane(a, b):
+    """Waypoints from pier a to pier b (either direction)."""
+    if a.startswith('TAL'): return LANE_TALLINN[a] + LANE_SEA + LANE_HELSINKI[b]
+    return list(reversed(lane(b, a)))
+
 SHIPS = {'MEGASTAR': 'Megastar', 'MYSTAR': 'MyStar', 'VICTORIA': 'Victoria I', 'STAR': 'Star', 'SILJA': 'Silja'}
 
 # Viking Line's port codes → our piers (Tallinn A-terminal, Helsinki Katajanokka).
@@ -245,10 +258,15 @@ def build(path, today=None, previous=None):
         ships = VIKING_SHIPS if s['operator'] == 'viking' else SHIPS
         route = {'viking': 'viking-xprs', 'eckero': 'eckero-finlandia'}.get(s['operator'], 'tallink-shuttle')
         trips.append([route, sid, tid, head,
-                      ships.get(s.get('shipCode', ''), s.get('shipCode', ''))])
+                      ships.get(s.get('shipCode', ''), s.get('shipCode', '')), f'{a}>{b}'])
         times += [[tid, gtfs(dep), gtfs(dep), a, 1], [tid, gtfs(arr), gtfs(arr), b, 2]]
         dates.append((sid, day.strftime('%Y%m%d')))
-    put('trips.txt', ['route_id', 'service_id', 'trip_id', 'trip_headsign', 'trip_short_name'], trips)
+    put('trips.txt', ['route_id', 'service_id', 'trip_id', 'trip_headsign', 'trip_short_name', 'shape_id'], trips)
+    shapes = []
+    for sid in sorted({t[5] for t in trips}):
+        a, b = sid.split('>')
+        shapes += [[sid, la, lo, i + 1] for i, (la, lo) in enumerate(lane(a, b))]
+    put('shapes.txt', ['shape_id', 'shape_pt_lat', 'shape_pt_lon', 'shape_pt_sequence'], shapes)
     put('stop_times.txt', ['trip_id', 'arrival_time', 'departure_time', 'stop_id', 'stop_sequence'], times)
     put('calendar_dates.txt', ['service_id', 'date', 'exception_type'], [[s, d, 1] for s, d in sorted(set(dates))])
     put('feed_info.txt', ['feed_publisher_name', 'feed_publisher_url', 'feed_lang'],
