@@ -3,8 +3,9 @@
 # no shapes, so the app drew pier-to-pier straight lines – a web over the archipelago.
 # OpenStreetMap has the ferry routes (route=ferry ways – the lines Apple's map draws, © OSM
 # contributors, ODbL). For each ferry trip without a shape: every hop between two piers takes the
-# part of an OSM ferry way that passes both piers (within 500 m); a hop with no such way stays
-# straight. One shape per stop sequence; the zip is rewritten in place.
+# part of an OSM ferry way that passes both piers (within 500 m). A trip gets the new shape only when
+# EVERY hop is on a lane; otherwise it keeps what it had. One shape per stop sequence; the zip is
+# rewritten in place.
 #
 # usage: python3 -I seashapes.py <region.zip> <lanes.json>
 #        python3 -I seashapes.py --fetch <south,west,north,east> <lanes.json>   (OSM ferry ways)
@@ -110,7 +111,10 @@ def rewrite(zpath, lanes):
             shape_of[ids] = (sid, all_on_lanes)
             shapes[sid] = line
         sid, full = shape_of[ids]
-        if t not in had or full: shape_of[t] = sid
+        # Only a line that is on the map's lanes end to end (independent audit W15/T14: a hop with
+        # no lane must not be drawn as if it were the real corridor). Otherwise the trip keeps
+        # what it had – the operator's shape, or none (the app then joins the piers plainly).
+        if full: shape_of[t] = sid
     used = set()
     for t in trips:
         v = shape_of.get(t['trip_id'])

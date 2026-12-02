@@ -41,20 +41,23 @@ class SeaShapes(unittest.TestCase):
         self.assertIn((59.44, 18.34), pts, 'the bend round the island is in the line')
         self.assertGreater(len(pts), 6)
 
-    def test_hop_without_lane_stays_straight(self):
+    def test_trip_with_a_hop_off_the_lanes_gets_no_made_up_shape(self):
         gtfs(self.z, with_d=True)
         m, h = S.rewrite(self.z, S.Lanes([LANE]))
         self.assertEqual(h, 3); self.assertEqual(m, 2)
         t3 = next(t for t in read(self.z, 'trips.txt') if t['trip_id'] == 't3')
-        pts = [r for r in read(self.z, 'shapes.txt') if r['shape_id'] == t3['shape_id']]
-        self.assertEqual(len(pts), 2, 'C → D: no lane, a straight hop')
+        self.assertEqual(t3['shape_id'], '', 'C → D has no lane: no shape pretends to be the corridor')
 
-    def test_nothing_to_do_leaves_the_file(self):
+    def test_without_lanes_no_trip_gets_a_shape(self):
         gtfs(self.z)
-        before = open(self.z, 'rb').read()
-        S.rewrite(self.z, S.Lanes([]))   # no lanes: shapes are still written, straight
-        self.assertTrue(read(self.z, 'shapes.txt'))
-        self.assertNotEqual(before, open(self.z, 'rb').read())
+        S.rewrite(self.z, S.Lanes([]))
+        self.assertTrue(all(t['shape_id'] == '' for t in read(self.z, 'trips.txt')))
+        self.assertFalse([r for r in read(self.z, 'shapes.txt') if r['shape_id'].startswith('sea_')])
+
+    def test_running_twice_changes_nothing_more(self):
+        gtfs(self.z)
+        S.rewrite(self.z, S.Lanes([LANE])); first = read(self.z, 'trips.txt')
+        S.rewrite(self.z, S.Lanes([LANE])); self.assertEqual(read(self.z, 'trips.txt'), first)
 
 class OperatorShapes(unittest.TestCase):
     def test_operator_shape_replaced_only_when_every_hop_is_on_a_lane(self):
