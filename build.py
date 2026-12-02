@@ -7,6 +7,8 @@ HERE=os.path.dirname(os.path.abspath(__file__)); work=os.path.abspath(sys.argv[1
 if len(sys.argv)>2 and os.path.exists(sys.argv[2]):
     prev={r['id']:r for r in json.load(open(sys.argv[2])).get('regions',[])}
 src=json.load(open(os.path.join(HERE,'sources.json'))); out=os.path.join(work,'out'); os.makedirs(out,exist_ok=True)
+# Ferry lanes from OpenStreetMap per country (seashapes.py, 02.12): ferries without shapes follow them.
+BOXES={'fi':'59.3,19.0,70.2,31.7','se':'55.0,10.5,69.2,24.3','no':'57.8,4.0,71.3,31.3'}
 today=datetime.date.today(); start=today.strftime('%Y%m%d'); problems=[]; regions=[]
 def slug(s):
     s=s.replace('ø','o').replace('Ø','O').replace('æ','ae').replace('Æ','Ae')
@@ -32,6 +34,11 @@ for country,c in src.items():
         try: fetch(f['url'],p,f.get('gzip',False)); zips.append(p)
         except Exception as e: problems.append(f"{country}/{f['id']}: download failed ({e})")
     if not zips: continue
+    lanes=os.path.join(d,'ferry-lanes.json')
+    try:
+        subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),'--fetch',BOXES[country],lanes],check=True,timeout=1500)
+    except Exception as e:
+        lanes=None; print(f'warning: {country}: OSM ferry lanes not fetched ({e}) – ferries stay straight')
     cut=os.path.join(d,'cut'); shutil.rmtree(cut,ignore_errors=True)
     env=dict(os.environ,START=start,DAYS='60')
     subprocess.run([sys.executable,'-I',os.path.join(HERE,'slice.py'),country,border,c['borders']['name'],cut]+zips,check=True,env=env)
@@ -40,6 +47,9 @@ for country,c in src.items():
         name=fn[:-4]; rid=slug(name if name.startswith(country+'_') else f'{country}-{name}').replace('_','-')
         dst=os.path.join(out,rid+'.zip')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
+        if lanes and country in BOXES:
+            try: subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),dst,lanes],check=True,timeout=900)
+            except Exception as e: print(f'warning: {rid}: sea lanes failed ({e}) – ferries stay straight')
         trips,stops,ok_today=check(dst); size=os.path.getsize(dst)
         why=None
         if trips==0 or stops==0: why='empty'
