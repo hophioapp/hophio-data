@@ -45,6 +45,11 @@ def thin(line,tol=3.0):
 RAIL={'2','100','101','102','103','105','106','107','109','116','117'}
 AIR=lambda t: t.startswith('11') and len(t)==4
 COACH={'200','201','202','203','204'}
+# Stops whose point in the source is wrong (02.12 stop audit): dropped from every trip, the rest of the
+# trip stays. Also any stop off the map of Europe (a lost digit, 0/0).
+BAD_STOPS={'9022050000287004',   # Väse station (se-trains) at lat 5.96
+           '9022050047034001'}   # Prästgatan (Dalarna) at lon -0.62
+def badpoint(la,lo): return not (34<=la<=72 and -25<=lo<=45)
 def R(z,n):
     return csv.DictReader(io.TextIOWrapper(z.open(n),'utf-8-sig')) if n in z.namelist() else iter(())
 stat=collections.Counter(); writers={}
@@ -71,19 +76,23 @@ for fp in feeds:
         trips[r['trip_id']]=r
     stops={r['stop_id']:r for r in R(z,'stops.txt')}
     def parent(s): return (s.get('parent_station') or '').strip()
+    def where(s):
+        if not s.get('stop_lat'): s=stops.get(parent(s),s)
+        return float(s['stop_lat']),float(s['stop_lon'])
+    bad={sid for sid,s in stops.items() if sid in BAD_STOPS or (s.get('stop_lat') or parent(s) in stops) and badpoint(*where(s))}
+    stat['drop_bad_stop']+=len(bad)
     sreg={}
     def sr(sid):
         if sid not in sreg:
-            s=stops[sid]
-            if not s.get('stop_lat'): s=stops.get(parent(s),s)
-            sreg[sid]=region(float(s['stop_lat']),float(s['stop_lon']))
+            sreg[sid]=region(*where(stops[sid]))
         return sreg[sid]
     treg=collections.defaultdict(collections.Counter)
     with z.open('stop_times.txt') as f:
         for r in csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')):
-            if r['trip_id'] in trips: treg[r['trip_id']][sr(r['stop_id'])]+=1
+            if r['trip_id'] in trips and r['stop_id'] not in bad: treg[r['trip_id']][sr(r['stop_id'])]+=1
     tb={}
     for t,c in treg.items():
+        if sum(c.values())<2: stat['drop_trip_one_stop']+=1; continue
         rt=routes[trips[t]['route_id']]['route_type']
         # VR's commuter trains (109) that stay inside Uusimaa are HSL's own (in the HSL file);
         # the ones beyond (R/T to Riihimäki, Tampere's M/O, H, G…) are kept (02.12 audit).
@@ -98,7 +107,7 @@ for fp in feeds:
         rd=csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')); fl=rd.fieldnames
         for r in rd:
             b=tb.get(r['trip_id'])
-            if b is None: continue
+            if b is None or r['stop_id'] in bad: continue
             useds[b].add(r['stop_id']); r['trip_id']=P+r['trip_id']; r['stop_id']=P+r['stop_id']
             W(b,'stop_times.txt',fl).writerow(r)
     for t,b in tb.items():
