@@ -2,7 +2,7 @@
 # usage: DAYS=60 START=20261129 python3 -I slice.py <country> <regions.geojson> <name_key> <outdir> <feed.zip> ...
 # A stop goes to the region its point is in; a trip to the region of most of its stops; trips over 3+ regions
 # and coaches (200-204) go to <country>_intercity; rail to <country>_trains (HSL commuter rail stays in Uusimaa;
-# VR's copy of it inside Uusimaa is dropped). Only services active in the window are kept; shapes are dropped; air is dropped.
+# VR's copy of it inside Uusimaa is dropped). Only services active in the window are kept; shapes are kept, simplified (~3 m, 1.2: lines drawn along the street, not stop to stop); air is dropped.
 import sys,zipfile,csv,io,json,os,collections,datetime,time
 country,geo,key,out=sys.argv[1:5]; feeds=sys.argv[5:]
 T0=time.time()
@@ -27,6 +27,21 @@ def region(lat,lon):
     for n,b,p in polys:
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
     return min(cent,key=lambda n:(cent[n][0]-lon)**2*0.3+(cent[n][1]-lat)**2)
+def thin(line,tol=3.0):
+    # Douglas–Peucker in metres (flat projection; fine at street scale).
+    if len(line)<3: return line
+    import math
+    k=math.cos(math.radians(line[0][0]))*111320; m=110540
+    xy=[(lo*k,la*m) for la,lo in line]
+    keep=[False]*len(line); keep[0]=keep[-1]=True; st=[(0,len(line)-1)]
+    while st:
+        a,b=st.pop(); ax,ay=xy[a]; bx,by=xy[b]; dx,dy=bx-ax,by-ay; L=math.hypot(dx,dy) or 1e-9
+        best,bi=0,-1
+        for i in range(a+1,b):
+            px,py=xy[i]; d=abs(dy*(px-ax)-dx*(py-ay))/L
+            if d>best: best,bi=d,i
+        if best>tol: keep[bi]=True; st+=[(a,bi),(bi,b)]
+    return [p for p,f in zip(line,keep) if f]
 RAIL={'2','100','101','102','103','105','106','107','109','116','117'}
 AIR=lambda t: t.startswith('11') and len(t)==4
 COACH={'200','201','202','203','204'}
@@ -78,7 +93,7 @@ for fp in feeds:
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
         else: b=c.most_common(1)[0][0]
         tb[t]=b; stat['trips_'+b]+=1
-    useds=collections.defaultdict(set); used=collections.defaultdict(set); usedr=collections.defaultdict(set)
+    useds=collections.defaultdict(set); used=collections.defaultdict(set); usedr=collections.defaultdict(set); useshape=collections.defaultdict(set)
     with z.open('stop_times.txt') as f:
         rd=csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')); fl=rd.fieldnames
         for r in rd:
@@ -88,8 +103,24 @@ for fp in feeds:
             W(b,'stop_times.txt',fl).writerow(r)
     for t,b in tb.items():
         r=dict(trips[t]); usedr[b].add(r['route_id']); used[b].add(r['service_id'])
-        r['trip_id']=P+t; r['route_id']=P+r['route_id']; r['service_id']=P+r['service_id']; r.pop('shape_id',None)
-        W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','direction_id','block_id','wheelchair_accessible']).writerow(r)
+        sh=(r.get('shape_id') or '').strip()
+        if sh: useshape[b].add(sh); r['shape_id']=P+sh
+        else: r['shape_id']=''
+        r['trip_id']=P+t; r['route_id']=P+r['route_id']; r['service_id']=P+r['service_id']
+        W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','direction_id','block_id','wheelchair_accessible','shape_id']).writerow(r)
+    # shapes.txt: only the shapes this region's trips use, thinned (Douglas–Peucker, ~3 m).
+    want={sh for v in useshape.values() for sh in v}
+    if want and 'shapes.txt' in z.namelist():
+        pts=collections.defaultdict(list)
+        for r in R(z,'shapes.txt'):
+            if r['shape_id'] in want: pts[r['shape_id']].append((int(r['shape_pt_sequence']),float(r['shape_pt_lat']),float(r['shape_pt_lon'])))
+        for b,shs in useshape.items():
+            w=W(b,'shapes.txt',['shape_id','shape_pt_lat','shape_pt_lon','shape_pt_sequence'])
+            for sh in sorted(shs):
+                line=[(la,lo) for _,la,lo in sorted(pts.get(sh,[]))]
+                for i,(la,lo) in enumerate(thin(line)):
+                    w.writerow({'shape_id':P+sh,'shape_pt_lat':f'{la:.5f}','shape_pt_lon':f'{lo:.5f}','shape_pt_sequence':i})
+                stat['shapes_'+b]+=1
     agf=list(R(z,'agency.txt'))
     tr=list(R(z,'transfers.txt'))
     for b in useds:
