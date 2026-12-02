@@ -168,3 +168,21 @@ class FerryScriptTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LaneTests(unittest.TestCase):
+    """02.12: the dashed line follows the real ferry corridor (OpenStreetMap) from the terminal building."""
+    def test_lanes_start_and_end_at_the_terminals(self):
+        import ferries as f
+        for a, b in [('TAL-D', 'HEL-T2'), ('HEL-T2', 'TAL-D'), ('TAL-A', 'HEL-KAT'), ('HEL-KAT', 'TAL-A'), ('TAL-A', 'HEL-T2'), ('HEL-T2', 'TAL-A')]:
+            pts = f.lane(a, b)
+            self.assertEqual(pts[0], f.PIERS_BY_ID[a]); self.assertEqual(pts[-1], f.PIERS_BY_ID[b])
+            self.assertGreater(len(pts), 15, f'{a}→{b}: a real corridor, not a few hand-drawn points')
+            for p, q in zip(pts, pts[1:]):
+                d = ((p[0] - q[0]) * 111.0) ** 2 + ((p[1] - q[1]) * 55.0) ** 2
+                self.assertLess(d ** 0.5, 60, f'{a}→{b}: a jump of {d ** 0.5:.0f} km')
+
+    def test_d_terminal_is_not_on_tuukri_street(self):
+        import ferries as f
+        lat, lon = f.PIERS_BY_ID['TAL-D']
+        self.assertGreater(lat, 59.443, 'the old point stood on Tuukri street, 59.4405')

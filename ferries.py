@@ -14,23 +14,36 @@ import sys, os, json, zipfile, io, csv, datetime, urllib.request
 
 PIERS = {
     # code: (stop_id, name, lat, lon)
-    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4405, 24.7735),
-    'ATER': ('TAL-A', 'Tallinn, A-terminal', 59.4435, 24.7655),
-    'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1513, 24.9147),
-    'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1663, 24.9604),
+    # The terminal buildings (where people walk to), OpenStreetMap, 02.12 – the old D point
+    # stood on Tuukri street, a block of flats (owner: "the ferry leaves from Tukri?").
+    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4447, 24.7699),
+    'ATER': ('TAL-A', 'Tallinn, A-terminal', 59.4447, 24.7619),
+    'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1496, 24.9142),
+    'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1644, 24.9684),
 }
-# The sea lanes (02.12, owner: the dashed line should follow the ships, not cut straight
-# across): approximate waypoints out of Tallinn bay, across the gulf, and into Helsinki – the
-# West Harbour (T2) past Särkkä, Katajanokka through the Kustaanmiekka strait.
-LANE_TALLINN = {'TAL-A': [(59.4435, 24.7655), (59.4510, 24.7660)], 'TAL-D': [(59.4405, 24.7735), (59.4480, 24.7700), (59.4510, 24.7660)]}
-LANE_SEA = [(59.4700, 24.7560), (59.5200, 24.7650), (59.6200, 24.8000), (59.8000, 24.8600), (59.9800, 24.9100)]
-LANE_HELSINKI = {'HEL-T2': [(60.0900, 24.9300), (60.1250, 24.9250), (60.1420, 24.9180), (60.1513, 24.9147)],
-                 'HEL-KAT': [(60.0900, 24.9600), (60.1300, 24.9820), (60.1410, 24.9850), (60.1540, 24.9750), (60.1663, 24.9604)]}
-
+# The sea lanes: the ferry routes of OpenStreetMap (© OpenStreetMap contributors, ODbL), the same
+# corridors the maps draw – nothing drawn by hand (owner, 02.12: "they must go their own ferry
+# corridor"). Tallink D-terminal ↔ West Harbour (way 140673970 out, 195722112 back), Viking Line
+# A-terminal ↔ Katajanokka (way 140671313). Eckerö (A-terminal ↔ West Harbour) has no way of its
+# own: the A-terminal pier, then Tallink's corridor.
+LANE_VIKING = [(59.44539, 24.76256), (59.4458, 24.76365), (59.4487, 24.77566), (59.44922, 24.77642), (59.45026, 24.77693), (59.47108, 24.7655), (59.60641, 24.68614), (60.1036, 24.98279), (60.11869, 24.98145), (60.13981, 24.99329), (60.14315, 24.99664), (60.14946, 25.00015), (60.1556, 24.99976), (60.15926, 24.98248), (60.16248, 24.97066), (60.16338, 24.96668), (60.16403, 24.96436), (60.1642, 24.96405), (60.16428, 24.96404), (60.16436, 24.96418), (60.16432, 24.96473), (60.16399, 24.96585)]
+LANE_TALLINK_TO_HEL = [(59.44396, 24.77005), (59.44928, 24.77732), (59.45021, 24.77647), (59.47073, 24.7641), (59.60624, 24.68458), (60.0343, 24.90877), (60.05228, 24.89671), (60.06563, 24.89572), (60.07471, 24.89546), (60.08387, 24.89512), (60.08676, 24.89495), (60.08926, 24.89546), (60.09406, 24.89718), (60.09996, 24.89958), (60.10458, 24.90164), (60.11303, 24.90575), (60.11337, 24.90588), (60.11897, 24.90563), (60.12927, 24.90594), (60.13975, 24.90575), (60.14112, 24.90544), (60.14211, 24.90559), (60.14372, 24.9074), (60.14537, 24.9116), (60.14705, 24.91442), (60.14787, 24.9158), (60.14949, 24.91651)]
+LANE_TALLINK_TO_TAL = [(59.44396, 24.77005), (59.44927, 24.77764), (59.45026, 24.77673), (59.47077, 24.76437), (59.60624, 24.68487), (60.03431, 24.90906), (60.05231, 24.89698), (60.06563, 24.896), (60.07471, 24.89574), (60.08387, 24.8954), (60.08675, 24.89523), (60.08924, 24.89574), (60.09403, 24.89745), (60.09993, 24.89986), (60.10455, 24.90191), (60.113, 24.90602), (60.11336, 24.90617), (60.11898, 24.90591), (60.12927, 24.90622), (60.13976, 24.90603), (60.14112, 24.90572), (60.14207, 24.90586), (60.14363, 24.90762), (60.14527, 24.9118), (60.14696, 24.91464), (60.14781, 24.91606), (60.15101, 24.91904), (60.15196, 24.91969)]
 def lane(a, b):
-    """Waypoints from pier a to pier b (either direction)."""
-    if a.startswith('TAL'): return LANE_TALLINN[a] + LANE_SEA + LANE_HELSINKI[b]
-    return list(reversed(lane(b, a)))
+    """Waypoints from pier a to pier b along the real ferry corridor, building to building."""
+    if not a.startswith('TAL'):
+        return list(reversed(lane(b, a))) if (a, b) != ('HEL-T2', 'TAL-D') else \
+            [PIERS_BY_ID[a]] + list(reversed(LANE_TALLINK_TO_TAL)) + [PIERS_BY_ID[b]]
+    if b == 'HEL-KAT':
+        sea = LANE_VIKING if a == 'TAL-A' else \
+            [p for p in LANE_TALLINK_TO_HEL if p[0] < 59.8] + [p for p in LANE_VIKING if p[0] >= 59.8]
+    elif a == 'TAL-D':
+        sea = LANE_TALLINK_TO_HEL
+    else:   # Eckerö: out of the A-terminal on Viking's corridor, into West Harbour on Tallink's
+        sea = [p for p in LANE_VIKING if p[0] < 59.8] + [p for p in LANE_TALLINK_TO_HEL if p[0] >= 59.8]
+    return [PIERS_BY_ID[a]] + list(sea) + [PIERS_BY_ID[b]]
+
+PIERS_BY_ID = {v[0]: (v[2], v[3]) for v in PIERS.values()}
 
 SHIPS = {'MEGASTAR': 'Megastar', 'MYSTAR': 'MyStar', 'VICTORIA': 'Victoria I', 'STAR': 'Star', 'SILJA': 'Silja'}
 
