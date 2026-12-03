@@ -50,6 +50,10 @@ for country,c in src.items():
         name=fn[:-4]; rid=slug(name if name.startswith(country+'_') else f'{country}-{name}').replace('_','-')
         dst=os.path.join(out,rid+'.zip')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
+        try:
+            import ferries; n=ferries.snap_terminals(dst)
+            if n: print(f'{rid}: {n} ferry quays moved onto the Tallinn terminal buildings')
+        except Exception as e: print(f'warning: {rid}: Tallinn terminals not snapped ({e})')
         if lanes and country in BOXES:
             try: subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),dst,lanes],check=True,timeout=900)
             except Exception as e: print(f'warning: {rid}: sea lanes failed ({e}) – ferries stay straight')
