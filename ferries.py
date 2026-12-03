@@ -16,7 +16,9 @@ PIERS = {
     # code: (stop_id, name, lat, lon)
     # The terminal buildings (where people walk to), OpenStreetMap, 02.12 – the old D point
     # stood on Tuukri street, a block of flats (owner: "the ferry leaves from Tukri?").
-    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4447, 24.7699),
+    # 03.12 (owner: the walk to Tallink led into the closed port): 59.4447, 24.7699 was ~220 m
+    # inside the port by the berth; the building is OSM amenity=ferry_terminal "D-terminal".
+    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4435, 24.7667),
     'ATER': ('TAL-A', 'Tallinn, A-terminal', 59.4447, 24.7619),
     'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1496, 24.9142),
     'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1644, 24.9684),
