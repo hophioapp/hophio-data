@@ -79,7 +79,8 @@ for fp in feeds:
     def where(s):
         if not s.get('stop_lat'): s=stops.get(parent(s),s)
         return float(s['stop_lat']),float(s['stop_lon'])
-    bad={sid for sid,s in stops.items() if sid in BAD_STOPS or (s.get('stop_lat') or parent(s) in stops) and badpoint(*where(s))}
+    # Fintraffic's national feed has stops at a stray (lon 20.142573) point – Digitransit drops them too.
+    bad={sid for sid,s in stops.items() if sid in BAD_STOPS or s.get('stop_lon')=='20.142573' or (s.get('stop_lat') or parent(s) in stops) and badpoint(*where(s))}
     stat['drop_bad_stop']+=len(bad)
     sreg={}
     def sr(sid):

@@ -22,7 +22,9 @@
       {"id": "waltti232", "url": "https://tvv.fra1.digitaloceanspaces.com/232.zip", "attribution": "Waltti (CC BY 4.0)"},
       {"id": "waltti237", "url": "https://tvv.fra1.digitaloceanspaces.com/237.zip", "attribution": "Waltti (CC BY 4.0)"},
       {"id": "waltti239", "url": "https://tvv.fra1.digitaloceanspaces.com/239.zip", "attribution": "Waltti (CC BY 4.0)"},
-      {"id": "waltti249", "url": "https://tvv.fra1.digitaloceanspaces.com/249.zip", "attribution": "Waltti (CC BY 4.0)"}
+      {"id": "waltti249", "url": "https://tvv.fra1.digitaloceanspaces.com/249.zip", "attribution": "Waltti (CC BY 4.0)"},
+      {"id": "matka", "url": "https://mobility.mobility-database.fintraffic.fi/static/digitransit_new.zip", "attribution": "Fintraffic (CC BY 4.0)"},
+      {"id": "fiferries", "url": "https://mobility.mobility-database.fintraffic.fi/static/ferries_cars.zip", "attribution": "Fintraffic (CC BY 4.0)"}
     ]
   },
   "no": {
