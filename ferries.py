@@ -230,6 +230,36 @@ def eckero_sailings(today, days=60, page=None):
         raise FerryError('eckero: no sailings in the next days')
     return out
 
+# Other feeds' ferry quays in Tallinn (03.12, owner: one circle per terminal, at the building).
+# The Finnish feed (fiferries) has its own Tallinn quays: one on the D berth inside the closed
+# port, one beside the A-terminal – the map showed two circles and the walk led into the port.
+# A ferry stop (route_type 4) within 500 m of one of our Tallinn terminals moves onto it.
+def snap_terminals(path, radius=500):
+    import math
+    tal = [p for p in PIERS.values() if p[1].startswith('Tallinn')]
+    def far(a, b, c, d): return math.hypot((a - c) * 111320, (b - d) * 111320 * math.cos(math.radians(a)))
+    z = zipfile.ZipFile(path); files = {n: z.read(n) for n in z.namelist()}; z.close()
+    rows = lambda n: list(csv.DictReader(io.StringIO(files[n].decode('utf-8-sig'))))
+    ferry = {r['route_id'] for r in rows('routes.txt') if r.get('route_type', '').strip() in ('4', '1200')}
+    trips = {r['trip_id'] for r in rows('trips.txt') if r['route_id'] in ferry}
+    if not trips: return 0
+    used = set()
+    for r in csv.DictReader(io.StringIO(files['stop_times.txt'].decode('utf-8-sig'))):
+        if r['trip_id'] in trips: used.add(r['stop_id'])
+    stops = rows('stops.txt'); moved = 0
+    for r in stops:
+        if r['stop_id'] not in used: continue
+        la, lo = float(r['stop_lat']), float(r['stop_lon'])
+        best = min(tal, key=lambda p: far(la, lo, p[2], p[3]))
+        if far(la, lo, best[2], best[3]) <= radius and (la, lo) != (best[2], best[3]):
+            r['stop_lat'], r['stop_lon'] = str(best[2]), str(best[3]); moved += 1
+    if not moved: return 0
+    out = io.StringIO(); w = csv.DictWriter(out, fieldnames=list(stops[0].keys()), lineterminator='\n')
+    w.writeheader(); w.writerows(stops); files['stops.txt'] = out.getvalue().encode('utf-8')
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n, b in files.items(): z.writestr(n, b)
+    return moved
+
 def build(path, today=None, previous=None):
     today = today or datetime.date.today()
     ss = sailings(today)
