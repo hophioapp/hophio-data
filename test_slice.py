@@ -38,5 +38,30 @@ class SliceBadStops(unittest.TestCase):
                              [('sweden3:T1', 'sweden3:A'), ('sweden3:T1', 'sweden3:B')])
             self.assertEqual([r['trip_id'] for r in rows('trips.txt')], ['sweden3:T1'])
 
+    def test_station_far_from_quays_moved(self):
+        # 04.12: Prästgatan's station sat in Norway (lon 7.61) while its quay is in Dalarna.
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'sweden3.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,1,3\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nR1,S,T1\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n'
+                                        'P,Prästgatan,59.883990,7.614356,1,\nQ,Prästgatan,60.145157,14.161113,0,P\n'
+                                        'K,Kil,59.50,13.32,1,\nK1,Kil,59.501,13.321,0,K\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                                             'T1,08:00:00,08:00:00,Q,1\nT1,08:10:00,08:10:00,K1,2\n')
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Varmland'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[11, 58], [15, 58], [15, 61], [11, 61], [11, 58]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'se', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            st = {r['stop_id']: r for r in csv.DictReader(open(os.path.join(out, 'Varmland', 'stops.txt'), encoding='utf-8'))}
+            self.assertEqual((st['sweden3:P']['stop_lat'], st['sweden3:P']['stop_lon']), ('60.145157', '14.161113'))
+            self.assertEqual((st['sweden3:K']['stop_lat'], st['sweden3:K']['stop_lon']), ('59.50', '13.32'))
+
 if __name__ == '__main__':
     unittest.main()
