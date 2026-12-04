@@ -135,8 +135,18 @@ for fp in feeds:
     tr=list(R(z,'transfers.txt'))
     for b in useds:
         par={parent(stops[s]) for s in useds[b]} & stops.keys()
+        # 04.12: a station placed far from its own quays (Prästgatan in Norway, its point averaged with
+        # the broken quay) is moved to the middle of the quays it keeps.
+        kids=collections.defaultdict(list)
+        for s in useds[b]:
+            if parent(stops[s]) in par and stops[s].get('stop_lat'): kids[parent(stops[s])].append(where(stops[s]))
         for sid in useds[b]|par:
             r=dict(stops[sid]); r['stop_id']=P+sid; ps=parent(r); r['parent_station']=(P+ps) if ps in stops else ''
+            k=kids.get(sid)
+            if k and r.get('stop_lat'):
+                la,lo=sum(p[0] for p in k)/len(k),sum(p[1] for p in k)/len(k)
+                if abs(float(r['stop_lat'])-la)>0.02 or abs(float(r['stop_lon'])-lo)*0.5>0.02:
+                    r['stop_lat'],r['stop_lon']=f'{la:.6f}',f'{lo:.6f}'; stat['moved_station']+=1
             W(b,'stops.txt',['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']).writerow(r)
         ags=set()
         for rid in usedr[b]:
