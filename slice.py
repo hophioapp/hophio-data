@@ -28,6 +28,22 @@ def inside(lat,lon):
 # 06.12 (ferries between EE, FI, SE, NO in 1.2): a ferry trip that leaves the country goes to
 # <country>_ferries, one file every coastal region of the four countries loads. Trips that only
 # join Tallinn and Helsinki are dropped: ferry-tallinn-helsinki (ferries.py) has them all.
+# 06.12 (Åland not published): the borders are generalised (1:1 000 000) – a pier on a
+# skerry lies "in the sea", outside every polygon, and archipelago ferries went abroad. A stop
+# is abroad only when it is also more than 10 km from the country's land (the nearest foreign
+# piers – Kapellskär, Grisslehamn, Tallinn, Holmsund – are 40 km and more away).
+def near_land(lat,lon,km=10.0):
+    import math
+    kx=math.cos(math.radians(lat))*111.32; ky=110.57; dx=km/kx; dy=km/ky
+    for _,b,p in polys:
+        if not (b[0]-dx<=lon<=b[2]+dx and b[1]-dy<=lat<=b[3]+dy): continue
+        r=p[0]
+        for i in range(len(r)-1):
+            ax,ay=(r[i][0]-lon)*kx,(r[i][1]-lat)*ky; bx,by=(r[i+1][0]-lon)*kx,(r[i+1][1]-lat)*ky
+            vx,vy=bx-ax,by-ay; L=vx*vx+vy*vy
+            t=0 if L==0 else max(0,min(1,-(ax*vx+ay*vy)/L))
+            if (ax+t*vx)**2+(ay+t*vy)**2<=km*km: return True
+    return False
 FERRY=lambda rt: rt=='4' or rt.startswith('10') or rt.startswith('12')
 TLL,HEL=(59.44,24.76),(60.16,24.94)
 def near(p,q,km=25): return ((p[0]-q[0])*111)**2+((p[1]-q[1])*55)**2 < km*km
@@ -138,7 +154,7 @@ for fp in feeds:
                 treg[r['trip_id']][sr(r['stop_id'])]+=1
                 if r['trip_id'] in sea:
                     sid=r['stop_id']; pt=where(stops[sid])
-                    if sid not in sin: sin[sid]=inside(*pt)
+                    if sid not in sin: sin[sid]=inside(*pt) or near_land(*pt)
                     if not sin[sid]: out_.add(r['trip_id'])
                     if not (near(pt,TLL) or near(pt,HEL)): th[r['trip_id']]=False
     tb={}
