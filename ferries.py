@@ -18,10 +18,14 @@ PIERS = {
     # stood on Tuukri street, a block of flats (owner: "the ferry leaves from Tukri?").
     # 03.12 (owner: the walk to Tallink led into the closed port): 59.4447, 24.7699 was ~220 m
     # inside the port by the berth; the building is OSM amenity=ferry_terminal "D-terminal".
-    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4435, 24.7667),
-    'ATER': ('TAL-A', 'Tallinn, A-terminal', 59.4447, 24.7619),
-    'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1496, 24.9142),
-    'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1644, 24.9684),
+    # 06.12 (owner again: the walk to D still led into the port): not the middle of the
+    # building but its public door on the city side – OSM entrance nodes of each terminal
+    # building (D: node 7797364770 entrance=main on way 26886044; A: 5941641687; West
+    # Harbour T2: 457955056's door to Tyynenmerenkatu; Katajanokka: 23192841's door).
+    'DTER': ('TAL-D', 'Tallinn, D-terminal', 59.4432909, 24.7671371),
+    'ATER': ('TAL-A', 'Tallinn, A-terminal', 59.4446445, 24.7615768),
+    'LSA2': ('HEL-T2', 'Helsinki, West Harbour T2', 60.1495698, 24.9134363),
+    'KAT':  ('HEL-KAT', 'Helsinki, Katajanokka', 60.1639335, 24.9686188),
 }
 # The sea lanes: the ferry routes of OpenStreetMap (© OpenStreetMap contributors, ODbL), the same
 # corridors the maps draw – nothing drawn by hand (owner, 02.12: "they must go their own ferry
