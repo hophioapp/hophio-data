@@ -78,6 +78,17 @@ try:
                     'attribution':'Tallink, Viking Line, Eckerö Line (operators’ timetables)'})
 except Exception as e:
     problems.append(f'ferry-tallinn-helsinki: {e} – not published')
+# Ferries Sweden – Finland without open data (ferries_nordic.py, 06.12): Wasaline Umeå – Vaasa,
+# Eckerö Linjen Grisslehamn – Eckerö, Finnlines Kapellskär – Långnäs – Naantali.
+try:
+    import ferries_nordic
+    dst=os.path.join(out,'ferry-nordic.zip')
+    n=ferries_nordic.build(dst, today=today, previous=(prev.get('ferry-nordic') or {}).get('trips'))
+    regions.append({'id':'ferry-nordic','country':'se','name':'Ferries Sweden – Finland','bytes':os.path.getsize(dst),
+                    'trips':n,'stops':len(ferries_nordic.PIERS),'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
+                    'attribution':'Wasaline, Eckerö Linjen, Finnlines (operators’ timetables)'})
+except Exception as e:
+    problems.append(f'ferry-nordic: {e} – not published')
 json.dump({'generated':datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),'validFrom':start,'days':60,
            'regions':regions,'problems':problems},open(os.path.join(out,'manifest.json'),'w'),ensure_ascii=False,indent=1)
 print(f'{len(regions)} regions, {len(problems)} problems'); [print(' -',p) for p in problems]

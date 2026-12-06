@@ -23,6 +23,14 @@ def inring(x,y,r):
         j=i
     return c
 cent={n:((b[0]+b[2])/2,(b[1]+b[3])/2) for n,b,_ in polys}
+def inside(lat,lon):
+    return any(b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]) for _,b,p in polys)
+# 06.12 (ferries between EE, FI, SE, NO in 1.2): a ferry trip that leaves the country goes to
+# <country>_ferries, one file every coastal region of the four countries loads. Trips that only
+# join Tallinn and Helsinki are dropped: ferry-tallinn-helsinki (ferries.py) has them all.
+FERRY=lambda rt: rt=='4' or rt.startswith('10') or rt.startswith('12')
+TLL,HEL=(59.44,24.76),(60.16,24.94)
+def near(p,q,km=25): return ((p[0]-q[0])*111)**2+((p[1]-q[1])*55)**2 < km*km
 def region(lat,lon):
     for n,b,p in polys:
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
@@ -82,15 +90,57 @@ for fp in feeds:
     # Fintraffic's national feed has stops at a stray (lon 20.142573) point – Digitransit drops them too.
     bad={sid for sid,s in stops.items() if sid in BAD_STOPS or s.get('stop_lon')=='20.142573' or (s.get('stop_lat') or parent(s) in stops) and badpoint(*where(s))}
     stat['drop_bad_stop']+=len(bad)
+    # 04.12 round 2 (independent audit 04-12b §6): a station's correction is decided ONCE per feed,
+    # from all its valid quays (not per region file), so one stop_id has one point in every file.
+    # A station (location_type 1) more than 2 km from the middle of its quays is moved there – only
+    # when the quays lie within 1 km of that middle. Every case is written to station_audit.csv.
+    import math
+    def km(p,q):
+        la1,lo1,la2,lo2=map(math.radians,(p[0],p[1],q[0],q[1]))
+        return 6371*2*math.asin(math.sqrt(math.sin((la2-la1)/2)**2+math.cos(la1)*math.cos(la2)*math.sin((lo2-lo1)/2)**2))
+    def fpt(s):
+        try:
+            la,lo=float(s['stop_lat']),float(s['stop_lon'])
+        except (KeyError,TypeError,ValueError): return None
+        return (la,lo) if math.isfinite(la) and math.isfinite(lo) and not badpoint(la,lo) else None
+    quays=collections.defaultdict(list)
+    for qid,q in stops.items():
+        if qid in bad or (q.get('location_type') or '0') not in ('0',''): continue
+        pq=fpt(q)
+        if pq and parent(q) in stops: quays[parent(q)].append(pq)
+    fix={}
+    audit=W('_audit','station_audit.csv',['feed','stop_id','stop_name','case','km','old_lat','old_lon','new_lat','new_lon','quays'])
+    for sid,st in stops.items():
+        if st.get('location_type')!='1': continue
+        here=fpt(st); k=quays.get(sid,[])
+        if not k: case='no_quays'; stat['station_no_quays']+=1; continue
+        if here is None: case='station_point_invalid'
+        else:
+            mid=(sum(p[0] for p in k)/len(k),sum(p[1] for p in k)/len(k)); d=km(here,mid)
+            if d<=2: continue
+            if max(km(p,mid) for p in k)>1: case='far_quays_scattered'
+            else:
+                case='moved_one_quay' if len(k)==1 else 'moved'; fix[sid]=(f'{mid[0]:.6f}',f'{mid[1]:.6f}')
+        stat['station_'+case]+=1
+        audit.writerow({'feed':name,'stop_id':sid,'stop_name':st.get('stop_name',''),'case':case,'km':'' if here is None else round(km(here,(sum(p[0] for p in k)/len(k),sum(p[1] for p in k)/len(k))),2),
+                        'old_lat':st.get('stop_lat',''),'old_lon':st.get('stop_lon',''),'new_lat':fix.get(sid,('',''))[0],'new_lon':fix.get(sid,('',''))[1],'quays':len(k)})
     sreg={}
     def sr(sid):
         if sid not in sreg:
             sreg[sid]=region(*where(stops[sid]))
         return sreg[sid]
     treg=collections.defaultdict(collections.Counter)
+    sea={t for t,r in trips.items() if FERRY(routes[r['route_id']]['route_type'])}
+    out_=set(); th=collections.defaultdict(lambda: True); sin={}
     with z.open('stop_times.txt') as f:
         for r in csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')):
-            if r['trip_id'] in trips and r['stop_id'] not in bad: treg[r['trip_id']][sr(r['stop_id'])]+=1
+            if r['trip_id'] in trips and r['stop_id'] not in bad:
+                treg[r['trip_id']][sr(r['stop_id'])]+=1
+                if r['trip_id'] in sea:
+                    sid=r['stop_id']; pt=where(stops[sid])
+                    if sid not in sin: sin[sid]=inside(*pt)
+                    if not sin[sid]: out_.add(r['trip_id'])
+                    if not (near(pt,TLL) or near(pt,HEL)): th[r['trip_id']]=False
     tb={}
     for t,c in treg.items():
         if sum(c.values())<2: stat['drop_trip_one_stop']+=1; continue
@@ -98,7 +148,10 @@ for fp in feeds:
         # VR's commuter trains (109) that stay inside Uusimaa are HSL's own (in the HSL file);
         # the ones beyond (R/T to Riihimäki, Tampere's M/O, H, G…) are kept (02.12 audit).
         if name=='vr' and rt=='109' and set(c)=={'Uusimaa'}: stat['drop_vr_commuter_dup']+=1; continue
-        if name=='hsl' and rt=='109': b='Uusimaa'
+        if country!='fi': out_.discard(t)   # Sweden's and Norway's feeds carry none of the four countries' lines
+        if t in out_ and th[t]: stat['drop_tallinn_helsinki_dup']+=1; continue
+        if t in out_: b=f'{country}_ferries'
+        elif name=='hsl' and rt=='109': b='Uusimaa'
         elif rt in RAIL: b=f'{country}_trains'
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
         else: b=c.most_common(1)[0][0]
@@ -135,18 +188,9 @@ for fp in feeds:
     tr=list(R(z,'transfers.txt'))
     for b in useds:
         par={parent(stops[s]) for s in useds[b]} & stops.keys()
-        # 04.12: a station placed far from its own quays (Prästgatan in Norway, its point averaged with
-        # the broken quay) is moved to the middle of the quays it keeps.
-        kids=collections.defaultdict(list)
-        for s in useds[b]:
-            if parent(stops[s]) in par and stops[s].get('stop_lat'): kids[parent(stops[s])].append(where(stops[s]))
         for sid in useds[b]|par:
             r=dict(stops[sid]); r['stop_id']=P+sid; ps=parent(r); r['parent_station']=(P+ps) if ps in stops else ''
-            k=kids.get(sid)
-            if k and r.get('stop_lat'):
-                la,lo=sum(p[0] for p in k)/len(k),sum(p[1] for p in k)/len(k)
-                if abs(float(r['stop_lat'])-la)>0.02 or abs(float(r['stop_lon'])-lo)*0.5>0.02:
-                    r['stop_lat'],r['stop_lon']=f'{la:.6f}',f'{lo:.6f}'; stat['moved_station']+=1
+            if sid in fix: r['stop_lat'],r['stop_lon']=fix[sid]
             W(b,'stops.txt',['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']).writerow(r)
         ags=set()
         for rid in usedr[b]:
@@ -173,7 +217,7 @@ for fh,_ in writers.values(): fh.close()
 rep=[]
 for b in sorted(os.listdir(out)):
     d=f'{out}/{b}'
-    if not os.path.isdir(d): continue
+    if not os.path.isdir(d) or b=='_audit': continue
     zp=f'{out}/{b}.zip'
     with zipfile.ZipFile(zp,'w',zipfile.ZIP_DEFLATED) as zz:
         for fn in os.listdir(d): zz.write(f'{d}/{fn}',fn)
