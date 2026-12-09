@@ -74,6 +74,18 @@ COACH={'200','201','202','203','204'}
 BAD_STOPS={'9022050000287004',   # Väse station (se-trains) at lat 5.96
            '9022050047034001'}   # Prästgatan (Dalarna) at lon -0.62
 def badpoint(la,lo): return not (34<=la<=72 and -25<=lo<=45)
+# 09.12 (Sergei, variant Б): Swedish rail feeds give every train number its own route (Lund C:
+# 361 "lines"). Rail routes are folded into one line per train product (Pågatåg, Öresundståg,
+# Västtågen…) or, without a product name, per operator (SJ, Vy, Snälltåget); the train number
+# goes to trips.trip_short_name, where the app shows it as "Pågatåg · 1757".
+def train_line(long_name, agency_name):
+    ln=(long_name or '').strip(); ag=(agency_name or '').strip()
+    if ln.startswith('Ø ') or ln=='Öresundståg': return 'Öresundståg'
+    if ln and not ln.isdigit() and ' - ' not in ln and ln.count('-')<2: return ln
+    if not ag or ag.isdigit(): return None
+    for tail in (' Tåg AB',' Tåg',' AB'):
+        if ag.endswith(tail): ag=ag[:-len(tail)]; break
+    return ag
 def R(z,n):
     return csv.DictReader(io.TextIOWrapper(z.open(n),'utf-8-sig')) if n in z.namelist() else iter(())
 stat=collections.Counter(); writers={}
@@ -158,6 +170,13 @@ for fp in feeds:
                     if not sin[sid]: out_.add(r['trip_id'])
                     if not (near(pt,TLL) or near(pt,HEL)): th[r['trip_id']]=False
     tb={}
+    fold={}   # route_id -> (new route_id, line name): Swedish rail only (train_line)
+    if country=='se':
+        agn={x.get('agency_id',''):x.get('agency_name','') for x in R(z,'agency.txt')}
+        for rid,r0 in routes.items():
+            if r0['route_type'] in RAIL:
+                ln=train_line(r0.get('route_long_name',''),agn.get(r0.get('agency_id',''),''))
+                if ln: fold[rid]=('line:'+r0.get('agency_id','')+':'+ln, ln)
     for t,c in treg.items():
         if sum(c.values())<2: stat['drop_trip_one_stop']+=1; continue
         rt=routes[trips[t]['route_id']]['route_type']
@@ -181,12 +200,16 @@ for fp in feeds:
             useds[b].add(r['stop_id']); r['trip_id']=P+r['trip_id']; r['stop_id']=P+r['stop_id']
             W(b,'stop_times.txt',fl).writerow(r)
     for t,b in tb.items():
-        r=dict(trips[t]); usedr[b].add(r['route_id']); used[b].add(r['service_id'])
+        r=dict(trips[t])
+        if r['route_id'] in fold:
+            r['trip_short_name']=r.get('trip_short_name') or routes[r['route_id']].get('route_short_name','')
+            r['route_id']=fold[r['route_id']][0]
+        usedr[b].add(r['route_id']); used[b].add(r['service_id'])
         sh=(r.get('shape_id') or '').strip()
         if sh: useshape[b].add(sh); r['shape_id']=P+sh
         else: r['shape_id']=''
         r['trip_id']=P+t; r['route_id']=P+r['route_id']; r['service_id']=P+r['service_id']
-        W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','direction_id','block_id','wheelchair_accessible','shape_id']).writerow(r)
+        W(b,'trips.txt',['route_id','service_id','trip_id','trip_headsign','trip_short_name','direction_id','block_id','wheelchair_accessible','shape_id']).writerow(r)
     # shapes.txt: only the shapes this region's trips use, thinned (Douglas–Peucker, ~3 m).
     want={sh for v in useshape.values() for sh in v}
     if want and 'shapes.txt' in z.namelist():
@@ -209,8 +232,12 @@ for fp in feeds:
             if sid in fix: r['stop_lat'],r['stop_lon']=fix[sid]
             W(b,'stops.txt',['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']).writerow(r)
         ags=set()
+        folded={v[0]:(k,v[1]) for k,v in fold.items()}
         for rid in usedr[b]:
-            r=dict(routes[rid]); ags.add(r.get('agency_id','')); r['route_id']=P+rid; r['agency_id']=P+r.get('agency_id','')
+            if rid in folded:
+                src,ln=folded[rid]; r=dict(routes[src]); r['route_short_name']=ln; r['route_long_name']=''
+            else: r=dict(routes[rid])
+            ags.add(r.get('agency_id','')); r['route_id']=P+rid; r['agency_id']=P+r.get('agency_id','')
             W(b,'routes.txt',['route_id','agency_id','route_short_name','route_long_name','route_type','route_color','route_text_color']).writerow(r)
         for a in agf:
             if a.get('agency_id','') in ags:
