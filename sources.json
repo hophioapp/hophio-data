@@ -6,7 +6,7 @@
       {"id": "hsl", "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip", "attribution": "HSL (CC BY 4.0)"},
       {"id": "tampere", "url": "https://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip", "attribution": "Tampereen kaupunki / Nysse (CC BY 4.0)"},
       {"id": "foli", "url": "https://data.foli.fi/gtfs/gtfs.zip", "attribution": "Föli (CC BY 4.0)"},
-      {"id": "vr", "url": "https://rata.digitraffic.fi/api/v1/trains/gtfs-all.zip", "gzip": true, "attribution": "Fintraffic / digitraffic.fi (CC BY 4.0)"},
+      {"id": "vr", "url": "https://rata.digitraffic.fi/api/v1/trains/gtfs-passenger.zip", "gzip": true, "attribution": "Fintraffic / digitraffic.fi (CC BY 4.0)"},
       {"id": "waltti203", "url": "https://tvv.fra1.digitaloceanspaces.com/203.zip", "attribution": "Waltti (CC BY 4.0)"},
       {"id": "waltti207", "url": "https://tvv.fra1.digitaloceanspaces.com/207.zip", "attribution": "Waltti (CC BY 4.0)"},
       {"id": "waltti209", "url": "https://tvv.fra1.digitaloceanspaces.com/209.zip", "attribution": "Waltti (CC BY 4.0)"},
