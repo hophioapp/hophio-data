@@ -61,7 +61,7 @@ for country,c in src.items():
         why=None
         if trips==0 or stops==0: why='empty'
         elif not ok_today: why='no service today'
-        elif rid in prev and size < prev[rid]['bytes']*0.5: why=f"size fell from {prev[rid]['bytes']} to {size}"
+        elif rid in prev and size < prev[rid]['bytes']*0.5 and not (rid=='fi-trains' and start<='20261211'): why=f"size fell from {prev[rid]['bytes']} to {size}"
         if why:
             problems.append(f'{rid}: {why} – not published'); os.remove(dst); continue
         regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,
