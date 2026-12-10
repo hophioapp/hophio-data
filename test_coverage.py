@@ -1,6 +1,6 @@
 # Coverage (10.12): a line of the full official file counts as in the app by id, by number and
-# kind after the duplicate merge, or as a ferry by its operator; flights and lines that do not
-# run in the window are not asked for. python3 test_coverage.py
+# kind after the duplicate merge, by one of its trips or its train number (se-trains), or as a ferry
+# by its operator; flights, taxis on call and lines that do not run in the window are not asked for. python3 test_coverage.py
 import datetime, json, os, subprocess, sys, tempfile, unittest, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coverage as C
@@ -12,7 +12,8 @@ def gtfs(path, agencies, routes, trips, calendar):
         z.writestr('agency.txt', 'agency_id,agency_name\n' + ''.join(f'{a},{n}\n' for a, n in agencies))
         z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_long_name,route_type\n'
                    + ''.join(f'{r},{a},{s},{l},{t}\n' for r, a, s, l, t in routes))
-        z.writestr('trips.txt', 'route_id,service_id,trip_id\n' + ''.join(f'{r},{s},{r}-t\n' for r, s in trips))
+        z.writestr('trips.txt', 'route_id,service_id,trip_id,trip_short_name\n'
+                   + ''.join(f'{t[0]},{t[1]},{t[2] if len(t) > 2 else t[0] + "-t"},{t[3] if len(t) > 3 else ""}\n' for t in trips))
         z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
                    + ''.join(f'{s},1,1,1,1,1,1,1,{a},{b}\n' for s, a, b in calendar))
 
@@ -22,20 +23,27 @@ class Coverage(unittest.TestCase):
         self.ref = os.path.join(self.d, 'sweden3.zip')
         gtfs(self.ref, [('A', 'Bus Co'), ('F', 'Waxholmsbolaget Ferries'), ('P', 'Air Co')],
              [('kept', 'A', '1', '', 3), ('merged', 'A', '2', '', 3), ('gone', 'A', '3', '', 3),
-              ('boat', 'F', '', 'Vaxholm', 4), ('fly', 'P', 'X1', '', 1100), ('old', 'A', '9', '', 3)],
-             [('kept', 'S'), ('merged', 'S'), ('gone', 'S'), ('boat', 'S'), ('fly', 'S'), ('old', 'OLD')],
+              ('boat', 'F', '', 'Vaxholm', 4), ('fly', 'P', 'X1', '', 1100), ('old', 'A', '9', '', 3),
+              ('taxi', 'A', '7', '', 1501), ('tr1', 'A', '101', '', 102), ('tr2', 'A', '102', '', 102)],
+             [('kept', 'S'), ('merged', 'S'), ('gone', 'S'), ('boat', 'S'), ('fly', 'S'), ('old', 'OLD'),
+              ('taxi', 'S'), ('tr1', 'S'), ('tr2', 'S')],
              [('S', '20261201', '20270601'), ('OLD', '20250101', '20250301')])
         gtfs(os.path.join(self.app, 'se-stockholm.zip'), [('A', 'Bus Co')],
              [('sweden3:kept', 'A', '1', '', 3), ('other:2', 'A', '2', '', 3)], [('sweden3:kept', 'S'), ('other:2', 'S')],
+             [('S', '20261201', '20270601')])
+        # se-trains: trains gathered into one line per operator; by trip id (tr1) or by train number (tr2)
+        gtfs(os.path.join(self.app, 'se-trains.zip'), [('A', 'Bus Co')], [('sweden3:line:A', 'A', 'Rail Co', '', 102)],
+             [('sweden3:line:A', 'S', 'sweden3:tr1-t'), ('sweden3:line:A', 'S', 'x:9', '102')],
              [('S', '20261201', '20270601')])
         gtfs(os.path.join(self.app, 'ferry-nordic.zip'), [('W', 'Waxholmsbolaget')], [('w1', 'W', '', 'Boat', 4)],
              [('w1', 'S')], [('S', '20261201', '20270601')])
 
     def test_only_the_missing_line(self):
         ref = C.routes_running(self.ref, 'sweden3:', 14, TODAY)
-        self.assertEqual(sorted(ref), ['sweden3:boat', 'sweden3:gone', 'sweden3:kept', 'sweden3:merged'])
+        self.assertEqual(sorted(ref), ['sweden3:boat', 'sweden3:gone', 'sweden3:kept', 'sweden3:merged',
+                                     'sweden3:tr1', 'sweden3:tr2'])
         res = C.compare('se', ref, self.app)
-        self.assertEqual((res['reference'], res['missing'], res['app_files']), (4, 1, 2))
+        self.assertEqual((res['reference'], res['missing'], res['app_files']), (6, 1, 3))
         self.assertEqual(res['groups'], [{'agency': 'Bus Co', 'kind': 'bus', 'count': 1, 'lines': ['3']}])
 
     def test_refuses_an_empty_comparison(self):
