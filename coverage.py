@@ -1,0 +1,100 @@
+# Coverage (10.12, Sergei: "I think everything is loaded, but it is not"): which lines run in a
+# country's full official file in the next days, but are in none of the regions we publish?
+# Runs on the server for Sweden (its full file needs the Trafiklab key, which only the server has)
+# and is imported by Tools/coverage_audit.py for Norway and Finland on our side.
+# A line is "in the app" when its route_id is in a region, or – after the build's duplicate merge –
+# a line with the same number and kind is; a ferry also when its operator runs in a ferry file.
+# usage: python3 -I coverage.py <cc> <app data dir> <out.json> <reference.zip>... [--days 14]
+import csv, collections, datetime, glob, io, json, os, sys, zipfile
+
+KIND = lambda t: ("bus" if t in (3, 700, 701, 702, 704, 705, 711, 712, 715) or 700 <= t < 800 else
+                  "tram" if t in (0, 900) or 900 <= t < 1000 else
+                  "metro" if t in (1, 400, 401) else
+                  "train" if t == 2 or 100 <= t < 200 else
+                  "ferry" if t in (4, 1000, 1200) else
+                  "coach" if 200 <= t < 300 else
+                  "air" if 1100 <= t < 1200 else "other")
+
+def rows(z, name):
+    try:
+        return csv.DictReader(io.TextIOWrapper(z.open(name), "utf-8-sig"))
+    except KeyError:
+        return iter(())
+
+def kind_of(r):
+    try:
+        return KIND(int(r.get("route_type") or 3))
+    except ValueError:
+        return "bus"
+
+def active_services(z, days, today=None):
+    today = today or datetime.date.today()
+    window = {(today + datetime.timedelta(d)).strftime("%Y%m%d") for d in range(days)}
+    names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    wd = {d: datetime.datetime.strptime(d, "%Y%m%d").weekday() for d in window}
+    on = set()
+    for c in rows(z, "calendar.txt"):
+        for d in window:
+            if c["start_date"] <= d <= c["end_date"] and c.get(names[wd[d]]) == "1":
+                on.add(c["service_id"]); break
+    for c in rows(z, "calendar_dates.txt"):
+        if c["date"] in window and c["exception_type"] == "1":
+            on.add(c["service_id"])
+    return on
+
+def routes_running(path, prefix, days, today=None):
+    """route_id (with the build's prefix) → (agency, number, kind) for lines running soon."""
+    z = zipfile.ZipFile(path)
+    svc = active_services(z, days, today)
+    running = {t["route_id"] for t in rows(z, "trips.txt") if t["service_id"] in svc}
+    ag = {a.get("agency_id", ""): a["agency_name"] for a in rows(z, "agency.txt")}
+    out = {}
+    for r in rows(z, "routes.txt"):
+        if r["route_id"] not in running or kind_of(r) == "air":   # flights are not in the app by design
+            continue
+        num = (r.get("route_short_name") or r.get("route_long_name") or "").strip()
+        out[prefix + r["route_id"]] = (ag.get(r.get("agency_id", ""), next(iter(ag.values()), "")), num, kind_of(r))
+    return out
+
+def compare(cc, ref, app_dir):
+    """ref from routes_running; app_dir holds <cc>-*.zip and ferry-*.zip as the app gets them."""
+    ids, keys, ferry_ops = set(), set(), set()
+    # ferries between countries sit in their own files (ferry-*.zip, fi-ferries.zip…) – any of them counts
+    files = sorted(set(glob.glob(os.path.join(app_dir, f"{cc}-*.zip")) + glob.glob(os.path.join(app_dir, "ferry-*.zip"))
+                       + glob.glob(os.path.join(app_dir, "*-ferries.zip"))))
+    for zp in files:
+        z = zipfile.ZipFile(zp)
+        for r in rows(z, "routes.txt"):
+            ids.add(r["route_id"])
+            keys.add(((r.get("route_short_name") or r.get("route_long_name") or "").strip().lower(), kind_of(r)))
+        if "ferr" in os.path.basename(zp):
+            ferry_ops |= {a["agency_name"].split()[0].lower() for a in rows(z, "agency.txt")}
+    missing = {rid: v for rid, v in ref.items() if rid not in ids and (v[1].lower(), v[2]) not in keys
+               and not (v[2] == "ferry" and v[0].split()[0].lower() in ferry_ops)}
+    by = collections.defaultdict(list)
+    for rid, (ag, num, kind) in missing.items():
+        by[(ag, kind)].append(num or rid)
+    groups = sorted(({"agency": a, "kind": k, "count": len(v), "lines": sorted(set(v))[:40]} for (a, k), v in by.items()),
+                    key=lambda g: -g["count"])
+    return {"country": cc, "reference": len(ref), "missing": len(missing), "app_files": len(files), "groups": groups}
+
+def main():
+    a = sys.argv[1:]
+    days = 14
+    if "--days" in a:
+        i = a.index("--days"); days = int(a[i + 1]); del a[i:i + 2]
+    cc, app_dir, out, refs = a[0], a[1], a[2], a[3:]
+    ref = {}
+    for p in refs:
+        ref.update(routes_running(p, os.path.basename(p)[:-4] + ":", days))
+    res = compare(cc, ref, app_dir)
+    res.update(at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), days=days, skipped_feeds=[])
+    if res["app_files"] == 0 or res["reference"] == 0:
+        sys.exit(f"coverage {cc}: nothing to compare (app files {res['app_files']}, reference lines {res['reference']})")
+    json.dump(res, open(out, "w"), ensure_ascii=False, indent=1)
+    print(f"coverage {cc}: reference {res['reference']} · missing {res['missing']} · app files {res['app_files']}")
+    for g in res["groups"][:15]:
+        print(f"  {g['agency']} · {g['kind']}: {g['count']} – {', '.join(g['lines'][:12])}")
+
+if __name__ == "__main__":
+    main()
