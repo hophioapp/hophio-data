@@ -2,8 +2,9 @@
   "fi": {
     "borders": {"url": "https://geo.stat.fi/geoserver/tilastointialueet/wfs?service=WFS&version=2.0.0&request=GetFeature&typeName=tilastointialueet:maakunta1000k&outputFormat=json&srsName=EPSG:4326", "name": "nimi",
                 "attribution": "Region borders: Statistics Finland (CC BY 4.0)"},
+    "dedup": [{"preferred": "hsl:", "others": ["matka:", "waltti232:"], "links": [["Helsingin seudun liikenne", "*"]]}],
     "feeds": [
-      {"id": "hsl", "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip", "attribution": "HSL (CC BY 4.0)"},
+      {"id": "hsl", "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl_google_transit.zip", "attribution": "HSL (CC BY 4.0)"},
       {"id": "tampere", "url": "https://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip", "attribution": "Tampereen kaupunki / Nysse (CC BY 4.0)"},
       {"id": "foli", "url": "https://data.foli.fi/gtfs/gtfs.zip", "attribution": "Föli (CC BY 4.0)"},
       {"id": "vr", "url": "https://rata.digitraffic.fi/api/v1/trains/gtfs-passenger.zip", "gzip": true, "attribution": "Fintraffic / digitraffic.fi (CC BY 4.0)"},
