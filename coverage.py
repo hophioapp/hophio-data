@@ -46,33 +46,46 @@ def routes_running(path, prefix, days, today=None):
     """route_id (with the build's prefix) → (agency, number, kind) for lines running soon."""
     z = zipfile.ZipFile(path)
     svc = active_services(z, days, today)
-    running = {t["route_id"] for t in rows(z, "trips.txt") if t["service_id"] in svc}
+    running = collections.defaultdict(list)   # route → its trips that run in the window
+    for t in rows(z, "trips.txt"):
+        if t["service_id"] in svc:
+            running[t["route_id"]].append(prefix + t["trip_id"])
     ag = {a.get("agency_id", ""): a["agency_name"] for a in rows(z, "agency.txt")}
     out = {}
     for r in rows(z, "routes.txt"):
-        if r["route_id"] not in running or kind_of(r) == "air":   # flights are not in the app by design
+        # flights and taxis on call (1501) are not in the app by design (slice.py drops them)
+        if r["route_id"] not in running or kind_of(r) == "air" or (r.get("route_type") or "").strip() == "1501":
             continue
         num = (r.get("route_short_name") or r.get("route_long_name") or "").strip()
-        out[prefix + r["route_id"]] = (ag.get(r.get("agency_id", ""), next(iter(ag.values()), "")), num, kind_of(r))
+        out[prefix + r["route_id"]] = (ag.get(r.get("agency_id", ""), next(iter(ag.values()), "")), num, kind_of(r),
+                                       tuple(running[r["route_id"]]))
     return out
 
 def compare(cc, ref, app_dir):
     """ref from routes_running; app_dir holds <cc>-*.zip and ferry-*.zip as the app gets them."""
-    ids, keys, ferry_ops = set(), set(), set()
+    ids, keys, ferry_ops, trips = set(), set(), set(), set()
     # ferries between countries sit in their own files (ferry-*.zip, fi-ferries.zip…) – any of them counts
     files = sorted(set(glob.glob(os.path.join(app_dir, f"{cc}-*.zip")) + glob.glob(os.path.join(app_dir, "ferry-*.zip"))
                        + glob.glob(os.path.join(app_dir, "*-ferries.zip"))))
     for zp in files:
         z = zipfile.ZipFile(zp)
+        kinds = {}
         for r in rows(z, "routes.txt"):
-            ids.add(r["route_id"])
+            ids.add(r["route_id"]); kinds[r["route_id"]] = kind_of(r)
             keys.add(((r.get("route_short_name") or r.get("route_long_name") or "").strip().lower(), kind_of(r)))
+        # 10.12: Sweden's trains are gathered into one line per operator (se-trains) – a line of
+        # the official file still counts when one of its trips, or a train of its number, is there.
+        for t in rows(z, "trips.txt"):
+            trips.add(t["trip_id"])
+            if t.get("trip_short_name"):
+                keys.add((t["trip_short_name"].strip().lower(), kinds.get(t["route_id"], "bus")))
         if "ferr" in os.path.basename(zp):
             ferry_ops |= {a["agency_name"].split()[0].lower() for a in rows(z, "agency.txt")}
     missing = {rid: v for rid, v in ref.items() if rid not in ids and (v[1].lower(), v[2]) not in keys
+               and not any(t in trips for t in v[3])
                and not (v[2] == "ferry" and v[0].split()[0].lower() in ferry_ops)}
     by = collections.defaultdict(list)
-    for rid, (ag, num, kind) in missing.items():
+    for rid, (ag, num, kind, *_) in missing.items():
         by[(ag, kind)].append(num or rid)
     groups = sorted(({"agency": a, "kind": k, "count": len(v), "lines": sorted(set(v))[:40]} for (a, k), v in by.items()),
                     key=lambda g: -g["count"])
