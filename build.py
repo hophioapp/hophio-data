@@ -85,6 +85,10 @@ for country,c in src.items():
         regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,
                         'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
                         'attribution':'; '.join(sorted({f['attribution'] for f in c['feeds']}))})
+    # 10.12: Sweden's full file stays for the coverage report (coverage.py, a later workflow step) –
+    # only the server has its key. Moved out of the folder removed below; never published.
+    if country=='se':
+        for p in zips: shutil.move(p,os.path.join(work,os.path.basename(p)))
     shutil.rmtree(d,ignore_errors=True)
 # Ferries Tallinn – Helsinki from the operators' booking timetables (ferries.py, 1.2).
 try:
