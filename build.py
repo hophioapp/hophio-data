@@ -42,6 +42,11 @@ for country,c in src.items():
     if lanes:   # published beside the regions (checking the lanes, 02.12); the app ignores it
         import zipfile as _z
         with _z.ZipFile(os.path.join(out,f'osm-ferry-lanes-{country}.zip'),'w',_z.ZIP_DEFLATED) as zz: zz.write(lanes,'ferry-lanes.json')
+    # 10.12 (owner: Swedish trains drawn as straight lines): OSM tracks, trains follow them (railshapes.py).
+    tracks=os.path.join(d,'rail-tracks.json') if country in ('se','no') else None
+    if tracks:
+        try: subprocess.run([sys.executable,'-I',os.path.join(HERE,'railshapes.py'),'--fetch',BOXES[country],tracks],check=True,timeout=3000)
+        except Exception as e: tracks=None; print(f'warning: {country}: OSM tracks not fetched ({e}) – trains stay as the feed draws them')
     cut=os.path.join(d,'cut'); shutil.rmtree(cut,ignore_errors=True)
     env=dict(os.environ,START=start,DAYS='60')
     subprocess.run([sys.executable,'-I',os.path.join(HERE,'slice.py'),country,border,c['borders']['name'],cut]+zips,check=True,env=env)
@@ -57,6 +62,11 @@ for country,c in src.items():
         if lanes and country in BOXES:
             try: subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),dst,lanes],check=True,timeout=900)
             except Exception as e: print(f'warning: {rid}: sea lanes failed ({e}) – ferries stay straight')
+        if tracks:
+            try:
+                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'railshapes.py'),dst,tracks],check=True,timeout=1800,capture_output=True,text=True)
+                print(f'{rid}: {r.stdout.strip()}')
+            except Exception as e: print(f'warning: {rid}: rail tracks failed ({e}) – trains stay as the feed draws them')
         trips,stops,ok_today=check(dst); size=os.path.getsize(dst)
         why=None
         if trips==0 or stops==0: why='empty'
