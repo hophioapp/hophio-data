@@ -55,6 +55,14 @@ for country,c in src.items():
         name=fn[:-4]; rid=slug(name if name.startswith(country+'_') else f'{country}-{name}').replace('_','-')
         dst=os.path.join(out,rid+'.zip')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
+        # 09.12 (Sergei): the same bus in two sources (HSL U-lines and Matkahuolto) – approved
+        # rules in dedup.py; the removed ids stay as aliases for live data.
+        for dd in c.get('dedup',[]):
+            try:
+                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'dedup.py'),'apply',dst,dd['preferred'],','.join(dd['others']),json.dumps(dd.get('links',[]))],
+                                 check=True,capture_output=True,text=True,timeout=1800)
+                print(f'{rid}: duplicates (dropped, aliases) {r.stdout.strip()}')
+            except Exception as e: print(f'warning: {rid}: duplicate check failed ({e}) – region kept as built')
         try:
             import ferries; n=ferries.snap_terminals(dst)
             if n: print(f'{rid}: {n} ferry quays moved onto the Tallinn terminal buildings')
@@ -71,7 +79,7 @@ for country,c in src.items():
         why=None
         if trips==0 or stops==0: why='empty'
         elif not ok_today: why='no service today'
-        elif rid in prev and size < prev[rid]['bytes']*0.5 and not (rid=='fi-trains' and start<='20261211'): why=f"size fell from {prev[rid]['bytes']} to {size}"
+        elif rid in prev and size < prev[rid]['bytes']*0.5 and not (rid=='fi-trains' and start<='20261211'): why=f"size fell from {prev[rid]['bytes']} to {size}"   # 09.12: fi-trains is passenger-only, a third of the old size
         if why:
             problems.append(f'{rid}: {why} – not published'); os.remove(dst); continue
         regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,
