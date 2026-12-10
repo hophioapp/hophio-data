@@ -1,0 +1,54 @@
+# Coverage (10.12): a line of the full official file counts as in the app by id, by number and
+# kind after the duplicate merge, or as a ferry by its operator; flights and lines that do not
+# run in the window are not asked for. python3 test_coverage.py
+import datetime, json, os, subprocess, sys, tempfile, unittest, zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import coverage as C
+
+TODAY = datetime.date(2026, 12, 14)   # a Monday
+
+def gtfs(path, agencies, routes, trips, calendar):
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('agency.txt', 'agency_id,agency_name\n' + ''.join(f'{a},{n}\n' for a, n in agencies))
+        z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_long_name,route_type\n'
+                   + ''.join(f'{r},{a},{s},{l},{t}\n' for r, a, s, l, t in routes))
+        z.writestr('trips.txt', 'route_id,service_id,trip_id\n' + ''.join(f'{r},{s},{r}-t\n' for r, s in trips))
+        z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                   + ''.join(f'{s},1,1,1,1,1,1,1,{a},{b}\n' for s, a, b in calendar))
+
+class Coverage(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.app = os.path.join(self.d, 'app'); os.makedirs(self.app)
+        self.ref = os.path.join(self.d, 'sweden3.zip')
+        gtfs(self.ref, [('A', 'Bus Co'), ('F', 'Waxholmsbolaget Ferries'), ('P', 'Air Co')],
+             [('kept', 'A', '1', '', 3), ('merged', 'A', '2', '', 3), ('gone', 'A', '3', '', 3),
+              ('boat', 'F', '', 'Vaxholm', 4), ('fly', 'P', 'X1', '', 1100), ('old', 'A', '9', '', 3)],
+             [('kept', 'S'), ('merged', 'S'), ('gone', 'S'), ('boat', 'S'), ('fly', 'S'), ('old', 'OLD')],
+             [('S', '20261201', '20270601'), ('OLD', '20250101', '20250301')])
+        gtfs(os.path.join(self.app, 'se-stockholm.zip'), [('A', 'Bus Co')],
+             [('sweden3:kept', 'A', '1', '', 3), ('other:2', 'A', '2', '', 3)], [('sweden3:kept', 'S'), ('other:2', 'S')],
+             [('S', '20261201', '20270601')])
+        gtfs(os.path.join(self.app, 'ferry-nordic.zip'), [('W', 'Waxholmsbolaget')], [('w1', 'W', '', 'Boat', 4)],
+             [('w1', 'S')], [('S', '20261201', '20270601')])
+
+    def test_only_the_missing_line(self):
+        ref = C.routes_running(self.ref, 'sweden3:', 14, TODAY)
+        self.assertEqual(sorted(ref), ['sweden3:boat', 'sweden3:gone', 'sweden3:kept', 'sweden3:merged'])
+        res = C.compare('se', ref, self.app)
+        self.assertEqual((res['reference'], res['missing'], res['app_files']), (4, 1, 2))
+        self.assertEqual(res['groups'], [{'agency': 'Bus Co', 'kind': 'bus', 'count': 1, 'lines': ['3']}])
+
+    def test_refuses_an_empty_comparison(self):
+        out = os.path.join(self.d, 'c.json')
+        r = subprocess.run([sys.executable, '-I', C.__file__, 'se', os.path.join(self.d, 'none'), out, self.ref],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0); self.assertFalse(os.path.exists(out))
+
+    def test_writes_the_report(self):
+        out = os.path.join(self.d, 'c.json')
+        subprocess.run([sys.executable, '-I', C.__file__, 'se', self.app, out, self.ref, '--days', '400'], check=True, capture_output=True)
+        r = json.load(open(out))
+        self.assertEqual((r['country'], r['days']), ('se', 400)); self.assertIn('at', r)
+
+if __name__ == '__main__':
+    unittest.main()
