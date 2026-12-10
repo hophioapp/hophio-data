@@ -1,0 +1,19 @@
+{
+  "about": "Color Line Sandefjord – Strömstad (Color Hybrid), written by hand from colorline.com/timetable. Their timetable comes from an API with query addresses that robots.txt does not allow for programs, so it is not read automatically. Checked by hand on the dates in 'checked_dates'; other days are assumed to follow 'daily'. Renew before 'valid_until' (the site gives sailings until then).",
+  "source": "https://www.colorline.com/timetable",
+  "checked": "2026-12-08",
+  "checked_dates": ["2026-12-08", "2026-12-12", "2026-12-13", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-14", "2027-02-20", "2027-03-25", "2027-03-26", "2027-03-27", "2027-03-28", "2027-03-29", "2027-04-29", "2027-04-30"],
+  "valid_from": "2026-12-08",
+  "valid_until": "2027-04-30",
+  "daily": {
+    "SAD-SMD": [["10:00", "12:30"], ["17:00", "19:30"]],
+    "SMD-SAD": [["13:30", "16:00"], ["20:00", "22:30"]]
+  },
+  "exceptions": {
+    "2026-12-24": {"SAD-SMD": [], "SMD-SAD": []},
+    "2026-12-25": {"SAD-SMD": [["17:00", "19:30"]], "SMD-SAD": [["20:00", "22:30"]]},
+    "2026-12-31": {"SAD-SMD": [["19:00", "21:30"]], "SMD-SAD": [["23:30", "02:00"]]},
+    "2027-01-01": {"SAD-SMD": [["17:00", "19:30"]], "SMD-SAD": [["20:00", "22:30"]]},
+    "2027-03-28": {"SAD-SMD": [["10:00", "12:30"]]}
+  }
+}

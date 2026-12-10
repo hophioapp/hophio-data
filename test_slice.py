@@ -63,8 +63,175 @@ class SliceBadStops(unittest.TestCase):
             self.assertEqual((st['sweden3:P']['stop_lat'], st['sweden3:P']['stop_lon']), ('60.145157', '14.161113'))
             self.assertEqual((st['sweden3:K']['stop_lat'], st['sweden3:K']['stop_lon']), ('59.50', '13.32'))
 
+    def run_stops(self, stops, st):
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'sweden3.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,1,3\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nR1,S,T1\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n' + stops)
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n' +
+                           ''.join(f'T1,08:0{i}:00,08:0{i}:00,{s},{i + 1}\n' for i, s in enumerate(st)))
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Varmland'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[11, 58], [15, 58], [15, 61], [11, 61], [11, 58]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'se', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            return {r['stop_id']: (r['stop_lat'], r['stop_lon']) for r in csv.DictReader(open(os.path.join(out, 'Varmland', 'stops.txt'), encoding='utf-8'))}
+
+    def test_diagonal_offset_moved(self):
+        # 1.7 km north and 1.7 km east (2.4 km in all) – a box test on each axis alone would miss it.
+        st = self.run_stops('P,X,60.015,14.031,1,\nQ,X,60.000,14.000,0,P\nK,Kil,59.50,13.32,0,\n', ['Q', 'K'])
+        self.assertEqual(st['sweden3:P'], ('60.000000', '14.000000'))
+
+    def test_scattered_quays_leave_station(self):
+        # One quay 5 km from the other: no single place – the station is not moved.
+        st = self.run_stops('P,X,60.10,14.00,1,\nQ1,X,60.00,14.00,0,P\nQ2,X,60.045,14.00,0,P\n', ['Q1', 'Q2'])
+        self.assertEqual(st['sweden3:P'], ('60.10', '14.00'))
+
+    def test_stop_not_station_untouched(self):
+        # A quay with a parent far away is a quay: never moved itself; a station with no point stays empty.
+        st = self.run_stops('P,X,,,1,\nQ,X,60.00,14.00,0,P\nK,Kil,59.50,13.32,0,\n', ['Q', 'K'])
+        self.assertEqual(st['sweden3:Q'], ('60.00', '14.00')); self.assertEqual(st['sweden3:P'], ('', ''))
+
+    def run_two_regions(self, stops, st):
+        # Two region polygons (west / east of lon 14) – the same station used by trips in both.
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'sweden3.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,1,3\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\n' + ''.join(f'R1,S,T{i}\n' for i in range(len(st))))
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n' + stops)
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n' +
+                           ''.join(f'T{t},08:0{i}:00,08:0{i}:00,{s},{i + 1}\n' for t, ss in enumerate(st) for i, s in enumerate(ss)))
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'West'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[11, 58], [14, 58], [14, 61], [11, 61], [11, 58]]]}},
+                                    {'properties': {'n': 'East'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[14, 58], [17, 58], [17, 61], [14, 61], [14, 58]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'se', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            res = {}
+            for reg in ('West', 'East'):
+                f = os.path.join(out, reg, 'stops.txt')
+                if os.path.exists(f):
+                    res[reg] = {r['stop_id']: (r['stop_lat'], r['stop_lon']) for r in csv.DictReader(open(f, encoding='utf-8'))}
+            audit = list(csv.DictReader(open(os.path.join(out, '_audit', 'station_audit.csv'), encoding='utf-8')))
+            return res, audit
+
+    def test_same_station_same_point_in_every_region(self):
+        # Station P (far off) has quay Q1 used by a West trip and quay Q2 used by an East trip: before,
+        # each region moved it to the middle of ITS quays only – two different points for one id.
+        stops = 'P,X,59.50,15.50,1,\nQ1,X,59.9995,13.999,0,P\nQ2,X,60.0005,14.001,0,P\nW,W,59.5,12.0,0,\nE,E,59.5,16.5,0,\n'
+        res, audit = self.run_two_regions(stops, [['W', 'Q1'], ['E', 'Q2']])
+        self.assertEqual(res['West']['sweden3:P'], res['East']['sweden3:P'])
+        self.assertEqual(res['West']['sweden3:P'], ('60.000000', '14.000000'))
+        self.assertEqual([a['case'] for a in audit], ['moved'])
+
+    def test_no_quays_and_invalid_point_left_and_logged(self):
+        # A station with no quay of its own stays; one with a broken point is logged, not moved.
+        stops = 'P,X,,,1,\nQ,X,60.00,14.50,0,P\nN,Lone,60.2,14.6,1,\nM,M,60.1,14.6,0,N\nK,K,59.50,14.6,0,\n'
+        res, audit = self.run_two_regions(stops, [['Q', 'K']])
+        self.assertEqual(res['East']['sweden3:P'], ('', ''))
+        self.assertIn('station_point_invalid', [a['case'] for a in audit])
+
+class SliceLoopShape(unittest.TestCase):
+    # 09.12: a loop line's shape (first point = last) was thinned to its two ends – 613 shapes in
+    # Norway, 613 in Sweden, 145 in Finland drawn as a dot, and every live bus on them read "off its line".
+    def test_loop_shape_keeps_its_way(self):
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'sweden3.zip')
+            ring = [(59.38, 13.50), (59.39, 13.50), (59.39, 13.52), (59.38, 13.52), (59.38, 13.50)]
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,1,3\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id,shape_id\nR1,S,T1,L\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nA,Karlstad,59.38,13.50\nB,Far corner,59.39,13.52\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                           'T1,08:00:00,08:00:00,A,1\nT1,08:05:00,08:05:00,B,2\nT1,08:10:00,08:10:00,A,3\n')
+                z.writestr('shapes.txt', 'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n' +
+                           ''.join(f'L,{la},{lo},{i}\n' for i, (la, lo) in enumerate(ring)))
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Varmland'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[11, 58], [15, 58], [15, 61], [11, 61], [11, 58]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'se', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            pts = [(float(r['shape_pt_lat']), float(r['shape_pt_lon']))
+                   for r in csv.DictReader(open(os.path.join(out, 'Varmland', 'shapes.txt'), encoding='utf-8'))]
+            self.assertEqual(pts, ring)
+
 if __name__ == '__main__':
     unittest.main()
+
+class SliceFerriesAbroad(unittest.TestCase):
+    # 06.12: ferries leaving Finland → fi_ferries (every coastal region of the four countries
+    # loads it); Tallinn – Helsinki dropped (ferry-tallinn-helsinki has it); Turku – Nauvo stays.
+    def test_ferries_abroad_bucket(self):
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'matka.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nV,Viking Line,https://x,Europe/Helsinki\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nSTO,V,Turku-Stockholm,4\nTLL,V,Helsinki-Tallinn,4\nNAU,V,Nauvo,4\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nSTO,S,T1\nTLL,S,T2\nNAU,S,T3\nNAU,S,T4\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon,stop_timezone\nTKU,Turku,60.435,22.22,Europe/Helsinki\n'
+                                        'STH,Stockholm,59.35,18.12,Europe/Helsinki\n'
+                                        'HEL,Helsinki,60.155,24.92,\nTAL,Tallinn,59.443,24.766,\nNA,Nauvo,60.19,21.91,\n'
+                                        'GV,Grönvik,59.5744,22.3544,Europe/Helsinki\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                           'T1,08:00:00,08:00:00,TKU,1\nT1,18:00:00,18:00:00,STH,2\n'
+                           'T2,08:00:00,08:00:00,HEL,1\nT2,10:00:00,10:00:00,TAL,2\n'
+                           'T3,08:00:00,08:00:00,TKU,1\nT3,09:00:00,09:00:00,NA,2\n'
+                           'T4,08:00:00,08:00:00,NA,1\nT4,09:00:00,09:00:00,GV,2\n')
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Finland'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[20, 59.8], [31, 59.8], [31, 70], [20, 70], [20, 59.8]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'fi', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            trips = lambda b: [r['trip_id'] for r in csv.DictReader(open(os.path.join(out, b, 'trips.txt'), encoding='utf-8'))]
+            self.assertEqual(trips('fi_ferries'), ['matka:T1', 'matka:T4'])
+            self.assertEqual(trips('Finland'), ['matka:T3'])
+            # 07.12: Stockholm on Stockholm's clock (Fintraffic writes Helsinki for it); Turku keeps its own.
+            zones = {r['stop_id']: r['stop_timezone'] for r in csv.DictReader(open(os.path.join(out, 'fi_ferries', 'stops.txt'), encoding='utf-8'))}
+            # Grönvik (Fintraffic's stray point in the sea, "abroad") is no Tallinn: it keeps Helsinki.
+            self.assertEqual(zones, {'matka:TKU': 'Europe/Helsinki', 'matka:STH': 'Europe/Stockholm',
+                                     'matka:NA': '', 'matka:GV': 'Europe/Helsinki'})
+
+    def test_skerry_pier_off_the_generalised_border_stays_home(self):
+        # 06.12: a pier 3 km off the (generalised) land polygon is still Finland – the
+        # archipelago ferry stays in its region; Stockholm (far away) still goes abroad.
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'matka.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,Ålandstrafiken,https://x,Europe/Helsinki\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nSK,A,Skerry,4\nSTO,A,Mariehamn-Stockholm,4\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nSK,S,T1\nSTO,S,T2\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nMH,Mariehamn,60.10,20.30\nSK,Skerry,60.10,19.95\nSTH,Stockholm,59.35,18.12\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                           'T1,08:00:00,08:00:00,MH,1\nT1,09:00:00,09:00:00,SK,2\n'
+                           'T2,08:00:00,08:00:00,MH,1\nT2,14:00:00,14:00:00,STH,2\n')
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Ahvenanmaa'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[20.0, 59.9], [20.6, 59.9], [20.6, 60.4], [20.0, 60.4], [20.0, 59.9]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'fi', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            trips = lambda b: [r['trip_id'] for r in csv.DictReader(open(os.path.join(out, b, 'trips.txt'), encoding='utf-8'))]
+            self.assertEqual(trips('fi_ferries'), ['matka:T2'])
+            self.assertEqual(trips('Ahvenanmaa'), ['matka:T1'])
 
 class SliceTrainLines(unittest.TestCase):
     # 09.12 (Sergei, variant Б): Swedish train numbers fold into lines; the number stays on the trip.

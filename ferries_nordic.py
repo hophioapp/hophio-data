@@ -6,6 +6,9 @@
 # Wasaline  Umeå (Holmsund) – Vaasa        www.wasaline.com/en/timetable/        periods, weekdays, exceptions
 # Eckerö Linjen  Grisslehamn – Eckerö      www.eckerolinjen.se/en/timetable      daily times, extra departures, no traffic
 # Finnlines  Kapellskär – Långnäs – Naantali   www.finnlines.com/en/routes/naantali-kapellskar   one week, valid to a date
+# Color Line  Sandefjord – Strömstad       colorline_timetable.json (08.12)   written by hand: the site's
+#   timetable is an API with query addresses robots.txt does not allow for programs. Daily times,
+#   exceptions, and a valid_until after which the line is simply not in the file (never stale times).
 #
 # The pages give local time at each port. GTFS has one time zone per file: Europe/Stockholm, so a
 # Finnish port's time (Vaasa, Eckerö, Långnäs, Naantali; Åland keeps Finland's time) is one hour
@@ -24,12 +27,16 @@ PIERS = {
     'KAP': ('NF-KAP', 'Kapellskär', 59.72175, 19.06415, 'SE'),
     'LNG': ('NF-LNG', 'Långnäs', 60.11734, 20.29644, 'FI'),
     'NAA': ('NF-NAA', 'Naantali harbour', 60.45795, 22.04346, 'FI'),
+    # Color Line's own terminal coordinates (colorline.com, Sandefjord–Strømstad facts).
+    'SAD': ('NF-SAD', 'Sandefjord, Color Line terminal', 59.12744, 10.22807, 'NO'),
+    'SMD': ('NF-SMD', 'Strömstad, Color Line terminal', 58.93371, 11.17029, 'SE'),
 }
 ROUTES = {
     # route_id: (agency, short, long, boarding lead s – foot passengers' check-in before departure)
     'wasaline': ('wasaline', 'Wasaline', 'Umeå – Vaasa', 1800),
     'eckerolinjen': ('eckerolinjen', 'Eckerö Linjen', 'Grisslehamn – Eckerö', 1800),
     'finnlines-nkl': ('finnlines', 'Finnlines', 'Kapellskär – Långnäs – Naantali', 3600),
+    'colorline-sad-smd': ('colorline', 'Color Line', 'Sandefjord – Strömstad', 1800),
 }
 URLS = {
     'wasaline': 'https://www.wasaline.com/en/timetable/',
@@ -240,12 +247,36 @@ def finnlines(today, days=60):
                 out.append(sailing('finnlines', [(head[0], None, at(day, dep)), ('LNG', at(day, la), at(day, ld)), (head[1], at(day, arr), None)], day))
     return out
 
+# ---------- Color Line (by hand) ----------
+def colorline(today, days=60):
+    src = os.environ.get('FERRY_SOURCE_DIR') or os.path.dirname(os.path.abspath(__file__))
+    t = json.load(open(os.path.join(src, 'colorline_timetable.json'), encoding='utf-8'))
+    d0 = datetime.date.fromisoformat(t['valid_from']); d1 = datetime.date.fromisoformat(t['valid_until'])
+    daily = t['daily']
+    if set(daily) != {'SAD-SMD', 'SMD-SAD'}: raise FerryError('colorline: both directions needed in the table')
+    out = []
+    for n in range(days + 1):
+        day = today + datetime.timedelta(days=n)
+        if day < d0: continue
+        if day > d1: break
+        ex = t['exceptions'].get(day.isoformat(), {})
+        for way in ('SAD-SMD', 'SMD-SAD'):
+            a, b = way.split('-')
+            for dep, arr in ex.get(way, daily[way]):
+                out.append(sailing('colorline', [(a, None, at(day, dep)), (b, at(day, arr), None)], day))
+    return out
+
 # ---------- GTFS ----------
 def build(path, today=None, previous=None):
     today = today or datetime.date.today()
     ss = []
-    for name, fn in (('wasaline', wasaline), ('eckerolinjen', eckerolinjen), ('finnlines', finnlines)):
+    for name, fn in (('wasaline', wasaline), ('eckerolinjen', eckerolinjen), ('finnlines', finnlines), ('colorline', colorline)):
         got = fn(today)
+        # Color Line by hand: past its valid_until it is left out (and the night run says so),
+        # the other lines still go out.
+        if not got and name == 'colorline':
+            print('colorline: the hand-written table has run out – renew colorline_timetable.json', file=sys.stderr)
+            continue
         if not got: raise FerryError(f'{name}: no sailings in the next days')
         ss += got
     if previous and len(ss) < previous * 0.5:
@@ -256,12 +287,13 @@ def build(path, today=None, previous=None):
     put('agency.txt', ['agency_id', 'agency_name', 'agency_url', 'agency_timezone'],
         [['wasaline', 'Wasaline', 'https://www.wasaline.com', 'Europe/Stockholm'],
          ['eckerolinjen', 'Eckerö Linjen', 'https://www.eckerolinjen.se', 'Europe/Stockholm'],
-         ['finnlines', 'Finnlines', 'https://www.finnlines.com', 'Europe/Stockholm']])
+         ['finnlines', 'Finnlines', 'https://www.finnlines.com', 'Europe/Stockholm'],
+         ['colorline', 'Color Line', 'https://www.colorline.com', 'Europe/Stockholm']])
     put('stops.txt', ['stop_id', 'stop_name', 'stop_lat', 'stop_lon', 'stop_timezone'],
-        [[p[0], p[1], p[2], p[3], 'Europe/Helsinki' if p[4] == 'FI' else 'Europe/Stockholm'] for p in PIERS.values()])
+        [[p[0], p[1], p[2], p[3], 'Europe/Helsinki' if p[4] == 'FI' else 'Europe/Oslo' if p[4] == 'NO' else 'Europe/Stockholm'] for p in PIERS.values()])
     put('routes.txt', ['route_id', 'agency_id', 'route_short_name', 'route_long_name', 'route_type', 'boarding_lead_seconds'],
         [[rid, a, sh, lo, '4', str(lead)] for rid, (a, sh, lo, lead) in ROUTES.items()])
-    route_of = {'wasaline': 'wasaline', 'eckerolinjen': 'eckerolinjen', 'finnlines': 'finnlines-nkl'}
+    route_of = {'wasaline': 'wasaline', 'eckerolinjen': 'eckerolinjen', 'finnlines': 'finnlines-nkl', 'colorline': 'colorline-sad-smd'}
     trips, times, dates, seen = [], [], set(), set()
     for s in sorted(ss, key=lambda s: (s['stops'][0][2], s['op'], s['stops'][0][0])):
         day = s['day']
@@ -278,7 +310,7 @@ def build(path, today=None, previous=None):
         if tid in seen: continue
         seen.add(tid)
         sid = 'd' + day.strftime('%Y%m%d')
-        trips.append([route_of[s['op']], sid, tid, PIERS[last[0]][1].split(',')[0], '1' if first[0] in ('UME', 'GRI', 'KAP') else '0'])
+        trips.append([route_of[s['op']], sid, tid, PIERS[last[0]][1].split(',')[0], '1' if first[0] in ('UME', 'GRI', 'KAP', 'SMD') else '0'])
         for k, (pier, a, d) in enumerate(s['stops']):
             a2 = gtfs(a or d, pier); d2 = gtfs(d or a, pier)
             times.append([tid, a2, d2, PIERS[pier][0], k + 1])
@@ -287,7 +319,7 @@ def build(path, today=None, previous=None):
     put('stop_times.txt', ['trip_id', 'arrival_time', 'departure_time', 'stop_id', 'stop_sequence'], times)
     put('calendar_dates.txt', ['service_id', 'date', 'exception_type'], [[a, b, 1] for a, b in sorted(dates)])
     put('feed_info.txt', ['feed_publisher_name', 'feed_publisher_url', 'feed_lang'],
-        [['HOPHIO (from Wasaline, Eckerö Linjen and Finnlines timetables)', 'https://github.com/hophioapp/hophio-data', 'en']])
+        [['HOPHIO (from Wasaline, Eckerö Linjen, Finnlines and Color Line timetables)', 'https://github.com/hophioapp/hophio-data', 'en']])
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for n, c in files.items(): z.writestr(n, c)
     return len(trips)

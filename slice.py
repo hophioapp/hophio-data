@@ -47,6 +47,13 @@ def near_land(lat,lon,km=10.0):
 FERRY=lambda rt: rt=='4' or rt.startswith('10') or rt.startswith('12')
 TLL,HEL=(59.44,24.76),(60.16,24.94)
 def near(p,q,km=25): return ((p[0]-q[0])*111)**2+((p[1]-q[1])*55)**2 < km*km
+# 07.12: Fintraffic gives every pier Europe/Helsinki (stop_timezone and the agency) – Stockholm
+# would show its arrivals an hour late. Its own clock, from where it is: Estonia or Sweden.
+# Tight on purpose: a Finnish skerry with a stray point (Grönvik at 59.57, 22.35) keeps its own.
+def abroad_zone(lat,lon):
+    if 57.5<=lat<=59.7 and 23.4<=lon<=28.3 or 57.5<=lat<=59.15 and 21.6<=lon<=23.4: return 'Europe/Tallinn'
+    if 55.0<=lat<=69.1 and 10.9<=lon<=19.4 or lat>=63.4 and lon<=20.9 or lat>=65.0 and lon<=24.16: return 'Europe/Stockholm'
+    return ''
 def region(lat,lon):
     for n,b,p in polys:
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
@@ -59,10 +66,12 @@ def thin(line,tol=3.0):
     xy=[(lo*k,la*m) for la,lo in line]
     keep=[False]*len(line); keep[0]=keep[-1]=True; st=[(0,len(line)-1)]
     while st:
-        a,b=st.pop(); ax,ay=xy[a]; bx,by=xy[b]; dx,dy=bx-ax,by-ay; L=math.hypot(dx,dy) or 1e-9
+        a,b=st.pop(); ax,ay=xy[a]; bx,by=xy[b]; dx,dy=bx-ax,by-ay; L=math.hypot(dx,dy)
         best,bi=0,-1
         for i in range(a+1,b):
-            px,py=xy[i]; d=abs(dy*(px-ax)-dx*(py-ay))/L
+            # A loop (first point = last, 09.12): no segment to measure from – the distance to that
+            # point instead, else every point read 0 m off and the whole loop thinned to its two ends.
+            px,py=xy[i]; d=abs(dy*(px-ax)-dx*(py-ay))/L if L>1e-6 else math.hypot(px-ax,py-ay)
             if d>best: best,bi=d,i
         if best>tol: keep[bi]=True; st+=[(a,bi),(bi,b)]
     return [p for p,f in zip(line,keep) if f]
@@ -230,7 +239,13 @@ for fp in feeds:
         for sid in useds[b]|par:
             r=dict(stops[sid]); r['stop_id']=P+sid; ps=parent(r); r['parent_station']=(P+ps) if ps in stops else ''
             if sid in fix: r['stop_lat'],r['stop_lon']=fix[sid]
-            W(b,'stops.txt',['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']).writerow(r)
+            cols=['stop_id','stop_name','stop_lat','stop_lon','location_type','parent_station','platform_code']
+            if b.endswith('_ferries'):
+                cols=cols+['stop_timezone']
+                # Fintraffic writes Europe/Helsinki even for Stockholm: abroad, where it is wins.
+                z=abroad_zone(*where(stops[sid])) if sin.get(sid) is False else ''
+                if z: r['stop_timezone']=z
+            W(b,'stops.txt',cols).writerow(r)
         ags=set()
         folded={v[0]:(k,v[1]) for k,v in fold.items()}
         for rid in usedr[b]:
