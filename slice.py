@@ -1,4 +1,4 @@
-# Cut GTFS feeds into regions (one zip per region + trains + intercity).
+# Cut GTFS feeds into regions (one zip per region + trains + intercity + shared lines).
 # usage: DAYS=60 START=20261129 python3 -I slice.py <country> <regions.geojson> <name_key> <outdir> <feed.zip> ...
 # A stop goes to the region its point is in; a trip to the region of most of its stops; trips over 3+ regions
 # and coaches (200-204) go to <country>_intercity; rail to <country>_trains (HSL commuter rail stays in Uusimaa;
@@ -10,6 +10,21 @@ START=datetime.datetime.strptime(os.environ.get('START','20261129'),'%Y%m%d').da
 END=START+datetime.timedelta(days=int(os.environ.get('DAYS','60')))
 S8,E8=START.strftime('%Y%m%d'),END.strftime('%Y%m%d')
 polys=[]
+# 11.12 (Sergei + GPT): lines that serve two regions of equal weight go to ONE shared file,
+# <country>_shared, which both regions list (like <country>_trains) – stored and loaded once, no
+# copies. First: Flybussen's airport lines (Oslo and Akershus/Gardermoen), only in the Oslo file
+# before, so Akershus's live buses named lines it did not have. (route_short_name, route_id part)
+SHARED_LINES={'no':{('FB1','NBU:Line'),('FB3','NBU:Line'),('FB5','NBU:Line')}}
+def ferry_lead(agency_name, route_type):
+    """Check-in lead of a big ship (ferries.py / ferries_nordic.py use the same): foot passengers'
+    check-in closes before sailing. Small road and archipelago ferries: none."""
+    if str(route_type) != '4': return 0
+    n=agency_name.lower()
+    for k,v in (('finnlines',3600),('eckerö line',2700),('eckero line',2700),('tallink',1800),('silja',1800),('viking',1800)):
+        if k in n: return v
+    return 0
+def shared_line(r):
+    return any(r.get('route_short_name','')==n and part in r.get('route_id','') for n,part in SHARED_LINES.get(country,()))
 for f in json.load(open(geo))['features']:
     g=f['geometry']; ps=g['coordinates'] if g['type']=='MultiPolygon' else [g['coordinates']]
     for p in ps:
@@ -197,6 +212,7 @@ for fp in feeds:
         if t in out_: b=f'{country}_ferries'
         elif name=='hsl' and rt=='109': b='Uusimaa'
         elif rt in RAIL: b=f'{country}_trains'
+        elif shared_line(routes[trips[t]['route_id']]): b=f'{country}_shared'
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
         else: b=c.most_common(1)[0][0]
         tb[t]=b; stat['trips_'+b]+=1
@@ -233,6 +249,7 @@ for fp in feeds:
                     w.writerow({'shape_id':P+sh,'shape_pt_lat':f'{la:.5f}','shape_pt_lon':f'{lo:.5f}','shape_pt_sequence':i})
                 stat['shapes_'+b]+=1
     agf=list(R(z,'agency.txt'))
+    agn={a.get('agency_id',''):a.get('agency_name','') for a in agf}
     tr=list(R(z,'transfers.txt'))
     for b in useds:
         par={parent(stops[s]) for s in useds[b]} & stops.keys()
@@ -252,8 +269,15 @@ for fp in feeds:
             if rid in folded:
                 src,ln=folded[rid]; r=dict(routes[src]); r['route_short_name']=ln; r['route_long_name']=''
             else: r=dict(routes[rid])
-            ags.add(r.get('agency_id','')); r['route_id']=P+rid; r['agency_id']=P+r.get('agency_id','')
-            W(b,'routes.txt',['route_id','agency_id','route_short_name','route_long_name','route_type','route_color','route_text_color']).writerow(r)
+            ags.add(r.get('agency_id','')); r['route_id']=P+rid
+            cols=['route_id','agency_id','route_short_name','route_long_name','route_type','route_color','route_text_color']
+            if b.endswith('_ferries'):
+                # 13.12 (night: Turku → Stockholm boarded 18 min before sailing): the big ships in
+                # Fintraffic's file close check-in as in our own ferry files (ferries.py).
+                cols=cols+['boarding_lead_seconds']
+                r['boarding_lead_seconds']=ferry_lead(agn.get(r.get('agency_id',''),''), r.get('route_type',''))
+            r['agency_id']=P+r.get('agency_id','')
+            W(b,'routes.txt',cols).writerow(r)
         for a in agf:
             if a.get('agency_id','') in ags:
                 a=dict(a); a['agency_id']=P+a.get('agency_id',''); W(b,'agency.txt',['agency_id','agency_name','agency_url','agency_timezone','agency_lang']).writerow(a)

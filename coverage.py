@@ -89,7 +89,58 @@ def compare(cc, ref, app_dir):
         by[(ag, kind)].append(num or rid)
     groups = sorted(({"agency": a, "kind": k, "count": len(v), "lines": sorted(set(v))[:40]} for (a, k), v in by.items()),
                     key=lambda g: -g["count"])
-    return {"country": cc, "reference": len(ref), "missing": len(missing), "app_files": len(files), "groups": groups}
+    return {"country": cc, "reference": len(ref), "missing": len(missing), "app_files": len(files), "groups": groups,
+            "missing_routes": sorted(missing)}
+
+def describe(path, prefix, ref, rids, days, today=None, limit=60):
+    """11.12 night: what the missing lines are – the line's name, its trips' end stops, how many
+    stops they have and how many of those have no usable place, and the days they run – so the
+    report itself says why the build left them out (one stop, stops without a place, no stops)."""
+    z = zipfile.ZipFile(path)
+    want = {}   # trip id without prefix -> route id with prefix
+    for rid in rids:
+        if rid.startswith(prefix):
+            for t in ref[rid][3][:3]:
+                want[t[len(prefix):]] = rid
+    if not want:
+        return []
+    names = {r["route_id"]: (r.get("route_long_name") or "").strip() for r in rows(z, "routes.txt") if prefix + r["route_id"] in rids}
+    svc = {t["trip_id"]: t["service_id"] for t in rows(z, "trips.txt") if t["trip_id"] in want}
+    seq = collections.defaultdict(list)
+    for r in rows(z, "stop_times.txt"):
+        if r["trip_id"] in want:
+            seq[r["trip_id"]].append((int(r.get("stop_sequence") or 0), r["stop_id"]))
+    used = {s for v in seq.values() for _, s in v}
+    stops = {}
+    for s in rows(z, "stops.txt"):
+        if s["stop_id"] in used:
+            try:
+                la, lo = float(s.get("stop_lat") or "nan"), float(s.get("stop_lon") or "nan")
+                ok = 34 <= la <= 72 and -25 <= lo <= 45   # slice.py badpoint
+            except ValueError:
+                ok = False
+            stops[s["stop_id"]] = (s.get("stop_name", ""), ok)
+    today = today or datetime.date.today()
+    window = [(today + datetime.timedelta(d)).strftime("%Y%m%d") for d in range(days)]
+    on = collections.defaultdict(set)
+    want_svc = set(svc.values())
+    wdn = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    for c in rows(z, "calendar.txt"):
+        if c["service_id"] in want_svc:
+            for d in window:
+                if c["start_date"] <= d <= c["end_date"] and c.get(wdn[datetime.datetime.strptime(d, "%Y%m%d").weekday()]) == "1":
+                    on[c["service_id"]].add(d)
+    for c in rows(z, "calendar_dates.txt"):
+        if c["service_id"] in want_svc and c["date"] in window:
+            (on[c["service_id"]].add if c["exception_type"] == "1" else on[c["service_id"]].discard)(c["date"])
+    out = []
+    for t, rid in sorted(want.items(), key=lambda kv: (kv[1], kv[0])):
+        st = [s for _, s in sorted(seq.get(t, []))]
+        out.append({"agency": ref[rid][0], "line": ref[rid][1], "name": names.get(rid[len(prefix):], ""), "trip": t,
+                    "from": stops.get(st[0], ("?",))[0] if st else "", "to": stops.get(st[-1], ("?",))[0] if st else "",
+                    "stops": len(st), "stops_without_place": sum(1 for s in st if not stops.get(s, ("", False))[1]),
+                    "days": sorted(on.get(svc.get(t), ()))})
+    return out[:limit]
 
 def main():
     a = sys.argv[1:]
@@ -101,6 +152,7 @@ def main():
     for p in refs:
         ref.update(routes_running(p, os.path.basename(p)[:-4] + ":", days))
     res = compare(cc, ref, app_dir)
+    res["details"] = [d for p in refs for d in describe(p, os.path.basename(p)[:-4] + ":", ref, set(res["missing_routes"]), days)][:60]
     res.update(at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), days=days, skipped_feeds=[])
     if res["app_files"] == 0 or res["reference"] == 0:
         sys.exit(f"coverage {cc}: nothing to compare (app files {res['app_files']}, reference lines {res['reference']})")
@@ -108,6 +160,8 @@ def main():
     print(f"coverage {cc}: reference {res['reference']} · missing {res['missing']} · app files {res['app_files']}")
     for g in res["groups"][:15]:
         print(f"  {g['agency']} · {g['kind']}: {g['count']} – {', '.join(g['lines'][:12])}")
+    for d in res["details"][:20]:
+        print(f"    {d['line']} {d['name']}: {d['from']} – {d['to']}, stops {d['stops']} (no place {d['stops_without_place']}), days {len(d['days'])}")
 
 if __name__ == "__main__":
     main()

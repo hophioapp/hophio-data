@@ -46,6 +46,18 @@ class Coverage(unittest.TestCase):
         self.assertEqual((res['reference'], res['missing'], res['app_files']), (6, 1, 3))
         self.assertEqual(res['groups'], [{'agency': 'Bus Co', 'kind': 'bus', 'count': 1, 'lines': ['3']}])
 
+    def test_says_what_the_missing_line_is(self):
+        with zipfile.ZipFile(self.ref, 'a') as z:
+            z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\na,Alby,59.2,17.8\nb,Nowhere,0,0\n')
+            z.writestr('stop_times.txt', 'trip_id,stop_id,stop_sequence\ngone-t,b,2\ngone-t,a,1\nkept-t,a,1\n')
+        ref = C.routes_running(self.ref, 'sweden3:', 14, TODAY)
+        res = C.compare('se', ref, self.app)
+        self.assertEqual(res['missing_routes'], ['sweden3:gone'])
+        d = C.describe(self.ref, 'sweden3:', ref, set(res['missing_routes']), 14, TODAY)
+        self.assertEqual(len(d), 1)
+        self.assertEqual((d[0]['line'], d[0]['trip'], d[0]['from'], d[0]['to'], d[0]['stops'], d[0]['stops_without_place'], len(d[0]['days'])),
+                         ('3', 'gone-t', 'Alby', 'Nowhere', 2, 1, 14))
+
     def test_refuses_an_empty_comparison(self):
         out = os.path.join(self.d, 'c.json')
         r = subprocess.run([sys.executable, '-I', C.__file__, 'se', os.path.join(self.d, 'none'), out, self.ref],
