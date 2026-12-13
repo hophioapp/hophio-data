@@ -77,6 +77,10 @@ def compare(cc, ref, app_dir):
         # the official file still counts when one of its trips, or a train of its number, is there.
         for t in rows(z, "trips.txt"):
             trips.add(t["trip_id"])
+        # 13.12: a run folded into another one (fold.py) is still there – under its alias.
+        if "trip_aliases.txt" in z.namelist():
+            trips |= {a["alias_trip_id"] for a in rows(z, "trip_aliases.txt")}
+        for t in rows(z, "trips.txt"):
             if t.get("trip_short_name"):
                 keys.add((t["trip_short_name"].strip().lower(), kinds.get(t["route_id"], "bus")))
         if "ferr" in os.path.basename(zp):

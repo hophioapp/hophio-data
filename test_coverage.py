@@ -46,6 +46,14 @@ class Coverage(unittest.TestCase):
         self.assertEqual((res['reference'], res['missing'], res['app_files']), (6, 1, 3))
         self.assertEqual(res['groups'], [{'agency': 'Bus Co', 'kind': 'bus', 'count': 1, 'lines': ['3']}])
 
+    def test_a_folded_run_counts_by_its_alias(self):
+        # 13.12 (Västtågen 13892, Arlanda Express): fold.py keeps one run and lists the others in
+        # trip_aliases.txt – the line is there.
+        ref = C.routes_running(self.ref, 'sweden3:', 14, TODAY)
+        with zipfile.ZipFile(os.path.join(self.app, 'se-stockholm.zip'), 'a') as z:
+            z.writestr('trip_aliases.txt', 'trip_id,alias_trip_id\nsweden3:kept,sweden3:gone-t\n')
+        self.assertEqual(C.compare('se', ref, self.app)['missing'], 0)
+
     def test_says_what_the_missing_line_is(self):
         with zipfile.ZipFile(self.ref, 'a') as z:
             z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\na,Alby,59.2,17.8\nb,Nowhere,0,0\n')

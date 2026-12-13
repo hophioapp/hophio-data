@@ -85,3 +85,21 @@ class Fold(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TrainNumbers(unittest.TestCase):
+    def test_different_train_numbers_never_folded(self):
+        # 13.12 (Västtågen 13892 / 13846): same stops and times, different train number → two runs.
+        d = tempfile.mkdtemp(); src = os.path.join(d, 'in.zip'); dst = os.path.join(d, 'out.zip')
+        with zipfile.ZipFile(src, 'w') as z:
+            z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+            z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR,A,T,2\n')
+            z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nA,A,57.1,12.2\nB,B,57.7,12.9\n')
+            z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWD,1,1,1,1,1,0,0,20261201,20261231\nWE,0,0,0,0,0,1,1,20261201,20261231\n')
+            z.writestr('trips.txt', 'route_id,service_id,trip_id,trip_short_name\nR,WD,t1,13846\nR,WE,t2,13892\n')
+            z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                       't1,08:00:00,08:00:00,A,1\nt1,09:00:00,09:00:00,B,2\nt2,08:00:00,08:00:00,A,1\nt2,09:00:00,09:00:00,B,2\n')
+        subprocess.run([sys.executable, '-I', os.path.join(HERE, 'fold.py'), src, dst], check=True, capture_output=True)
+        with zipfile.ZipFile(dst) as z:
+            nums = sorted(r['trip_short_name'] for r in csv.DictReader(io.TextIOWrapper(z.open('trips.txt'), 'utf-8-sig')))
+        self.assertEqual(nums, ['13846', '13892'])
