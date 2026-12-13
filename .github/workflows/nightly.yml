@@ -25,6 +25,17 @@ jobs:
       - name: Coverage of Sweden (report only)
         continue-on-error: true
         run: python3 -I coverage.py se "$RUNNER_TEMP/work/out" "$RUNNER_TEMP/coverage-se.json" "$RUNNER_TEMP/work/sweden3.zip"
+      # 13.12 (Sergei): AS Kihnu Veeteed's five island lines – the operator's own timetable against
+      # the state GTFS files the app downloads. Report only (operator-check.json), never in the app,
+      # never stops the build. Four lines were missing from the state data on 13.12.
+      - name: Operator timetables against the state GTFS (report only)
+        continue-on-error: true
+        run: |
+          python3 test_operator_check.py
+          mkdir -p "$RUNNER_TEMP/ee"
+          for n in parnu parnumaa saaremaa hiiumaa laanemaa tartumaa; do curl -sSLf -o "$RUNNER_TEMP/ee/$n.zip" "https://eu-gtfs.remix.com/$n.zip"; done
+          curl -sSLf -o prev-operator.json https://github.com/${{ github.repository }}/releases/download/latest/operator-check.json || echo '{}' > prev-operator.json
+          python3 -I operator_check.py "$RUNNER_TEMP/operator-check.json" "$RUNNER_TEMP"/ee/*.zip --days 14 --previous prev-operator.json
       - name: Publish to the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,5 +49,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test -f "$RUNNER_TEMP/coverage-se.json" && gh release upload latest "$RUNNER_TEMP/coverage-se.json" --clobber
+      - name: Publish the operator check
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test -f "$RUNNER_TEMP/operator-check.json" && gh release upload latest "$RUNNER_TEMP/operator-check.json" --clobber
       - name: Fail loudly when something was left out
         run: test "$(cat problems.txt)" = "no problems"
