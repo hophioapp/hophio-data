@@ -2,7 +2,14 @@ name: nightly timetables
 on:
   schedule:
     - cron: "30 1 * * *"   # 03:30 Tallinn in winter
+    # 11.12 (Sergei + GPT): a spare run at 05:30 – GitHub skipped or delayed the 03:30 one
+    # (10.12 started 14 h late, 11.12 not at all). It builds only when today's build is missing.
+    - cron: "30 3 * * *"   # 05:30 Tallinn in winter
   workflow_dispatch: {}
+# The spare run waits while the first one is still building, then sees today's build and stops.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -11,11 +18,21 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Spare run – skip when today's build is already published
+        id: fresh
+        run: |
+          gen=$(curl -sSLf https://github.com/${{ github.repository }}/releases/download/latest/manifest.json | python3 -I -c "import json,sys;print(json.load(sys.stdin).get('generated',''))" || true)
+          if [ "${{ github.event.schedule }}" = "30 3 * * *" ] && [ "${gen:0:10}" = "$(date -u +%F)" ]; then
+            echo "built today at $gen – nothing to do"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: Previous manifest
+        if: steps.fresh.outputs.skip != '1'
         run: curl -sSLf -o prev.json https://github.com/${{ github.repository }}/releases/download/latest/manifest.json || echo '{}' > prev.json
       - name: Ferry script tests (a change must be noticed, a broken page refused)
+        if: steps.fresh.outputs.skip != '1'
         run: python3 test_ferries.py
       - name: Build regions
+        if: steps.fresh.outputs.skip != '1'
         env:
           TRAFIKLAB_SWEDEN3_KEY: ${{ secrets.TRAFIKLAB_SWEDEN3_KEY }}
         run: python3 -I build.py "$RUNNER_TEMP/work" prev.json
@@ -23,12 +40,14 @@ jobs:
       # lines of it that run in the next 14 days but are in no published region. Report only:
       # it never stops the build (continue-on-error); Tools/coverage_audit.py se reads it.
       - name: Coverage of Sweden (report only)
+        if: steps.fresh.outputs.skip != '1'
         continue-on-error: true
         run: python3 -I coverage.py se "$RUNNER_TEMP/work/out" "$RUNNER_TEMP/coverage-se.json" "$RUNNER_TEMP/work/sweden3.zip"
       # 13.12 (Sergei): AS Kihnu Veeteed's five island lines – the operator's own timetable against
       # the state GTFS files the app downloads. Report only (operator-check.json), never in the app,
       # never stops the build. Four lines were missing from the state data on 13.12.
       - name: Operator timetables against the state GTFS (report only)
+        if: steps.fresh.outputs.skip != '1'
         continue-on-error: true
         run: |
           python3 test_operator_check.py
@@ -37,6 +56,7 @@ jobs:
           curl -sSLf -o prev-operator.json https://github.com/${{ github.repository }}/releases/download/latest/operator-check.json || echo '{}' > prev-operator.json
           python3 -I operator_check.py "$RUNNER_TEMP/operator-check.json" "$RUNNER_TEMP"/ee/*.zip --days 14 --previous prev-operator.json
       - name: Publish to the "latest" release
+        if: steps.fresh.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,14 +65,17 @@ jobs:
           python3 -I -c "import json;m=json.load(open('$RUNNER_TEMP/work/out/manifest.json'));print('\n'.join(m['problems']) or 'no problems')" > problems.txt
           cat problems.txt
       - name: Publish the Sweden coverage report
+        if: steps.fresh.outputs.skip != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: test -f "$RUNNER_TEMP/coverage-se.json" && gh release upload latest "$RUNNER_TEMP/coverage-se.json" --clobber
       - name: Publish the operator check
+        if: steps.fresh.outputs.skip != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: test -f "$RUNNER_TEMP/operator-check.json" && gh release upload latest "$RUNNER_TEMP/operator-check.json" --clobber
       - name: Fail loudly when something was left out
+        if: steps.fresh.outputs.skip != '1'
         run: test "$(cat problems.txt)" = "no problems"
