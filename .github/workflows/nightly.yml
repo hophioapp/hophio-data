@@ -30,11 +30,22 @@ jobs:
         run: curl -sSLf -o prev.json https://github.com/${{ github.repository }}/releases/download/latest/manifest.json || echo '{}' > prev.json
       - name: Ferry script tests (a change must be noticed, a broken page refused)
         if: steps.fresh.outputs.skip != '1'
-        run: python3 test_ferries.py
+        run: python3 test_ferries.py && python3 test_trackbackup.py
+      # 15.12 (Sergei + GPT): the last checked OSM rail tracks, used when Overpass is silent
+      # (trackbackup.py). Missing on the first night – then the build runs as before.
+      - name: Rail tracks backup
+        if: steps.fresh.outputs.skip != '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tracks-backup"
+          for cc in se no; do for f in rail-tracks-$cc.json.gz rail-tracks-$cc.meta.json; do
+            curl -sSLf -o "$RUNNER_TEMP/tracks-backup/$f" https://github.com/${{ github.repository }}/releases/download/latest/$f || rm -f "$RUNNER_TEMP/tracks-backup/$f"
+          done; done
+          ls -l "$RUNNER_TEMP/tracks-backup"
       - name: Build regions
         if: steps.fresh.outputs.skip != '1'
         env:
           TRAFIKLAB_SWEDEN3_KEY: ${{ secrets.TRAFIKLAB_SWEDEN3_KEY }}
+          TRACKS_BACKUP: ${{ runner.temp }}/tracks-backup
         run: python3 -I build.py "$RUNNER_TEMP/work" prev.json
       # 10.12 (Sergei): Sweden's full file needs the Trafiklab key, which only this server has –
       # lines of it that run in the next 14 days but are in no published region. Report only:
@@ -62,6 +73,8 @@ jobs:
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest timetables" --notes "Rebuilt every night. See manifest.json."
           gh release upload latest "$RUNNER_TEMP"/work/out/*.zip "$RUNNER_TEMP"/work/out/manifest.json --clobber
+          # A renewed track backup (only written when a fresh set passed everywhere).
+          for f in "$RUNNER_TEMP"/work/out/rail-tracks-*; do [ -e "$f" ] && gh release upload latest "$f" --clobber; done
           python3 -I -c "import json;m=json.load(open('$RUNNER_TEMP/work/out/manifest.json'));print('\n'.join(m['problems']) or 'no problems')" > problems.txt
           cat problems.txt
       - name: Publish the Sweden coverage report
