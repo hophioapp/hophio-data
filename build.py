@@ -3,9 +3,12 @@
 # is left out (the app keeps yesterday's copy). usage: python3 -I build.py <workdir> [previous manifest.json]
 import sys,os,json,subprocess,zipfile,csv,io,hashlib,datetime,unicodedata,re,shutil,urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import trackbackup
+BACKUP=os.environ.get('TRACKS_BACKUP') or None   # 15.12: the kept OSM tracks (unset: as before)
 HERE=os.path.dirname(os.path.abspath(__file__)); work=os.path.abspath(sys.argv[1]); prev={}
+prev_generated=None
 if len(sys.argv)>2 and os.path.exists(sys.argv[2]):
-    prev={r['id']:r for r in json.load(open(sys.argv[2])).get('regions',[])}
+    _pm=json.load(open(sys.argv[2])); prev={r['id']:r for r in _pm.get('regions',[])}; prev_generated=(_pm.get('generated') or '')[:10] or None
 src=json.load(open(os.path.join(HERE,'sources.json'))); out=os.path.join(work,'out'); os.makedirs(out,exist_ok=True)
 # Ferry lanes from OpenStreetMap per country (seashapes.py, 02.12): ferries without shapes follow them.
 BOXES={'fi':'59.3,19.0,70.2,31.7','se':'55.0,10.5,69.2,24.3','no':'57.8,4.0,71.3,31.3'}
@@ -43,10 +46,24 @@ for country,c in src.items():
         import zipfile as _z
         with _z.ZipFile(os.path.join(out,f'osm-ferry-lanes-{country}.zip'),'w',_z.ZIP_DEFLATED) as zz: zz.write(lanes,'ferry-lanes.json')
     # 10.12 (owner: Swedish trains drawn as straight lines): OSM tracks, trains follow them (railshapes.py).
+    # 15.12 (Sergei + GPT): the last checked set is kept on the release (trackbackup.py) and used
+    # when Overpass is silent; each set must fit the new timetable, the backup is renewed only by a
+    # fresh set that passed everywhere.
     tracks=os.path.join(d,'rail-tracks.json') if country in ('se','no') else None
+    track_sets=[]; fresh_cov={}; fresh_all_ok=False
     if tracks:
-        try: subprocess.run([sys.executable,'-I',os.path.join(HERE,'railshapes.py'),'--fetch',BOXES[country],tracks],check=True,timeout=3000)
-        except Exception as e: tracks=None; print(f'warning: {country}: OSM tracks not fetched ({e}) – trains stay as the feed draws them')
+        kept,why_not=trackbackup.load(BACKUP,country,today)
+        try:
+            subprocess.run([sys.executable,'-I',os.path.join(HERE,'railshapes.py'),'--fetch',BOXES[country],tracks],check=True,timeout=3000)
+            ok,info=trackbackup.fresh_ok(tracks,kept)
+            if ok: track_sets.append(('fresh',tracks,kept[1] if kept else None)); fresh_all_ok=True
+            else: print(f'warning: {country}: fresh OSM tracks not trusted ({info})')
+        except Exception as e: print(f'warning: {country}: OSM tracks not fetched ({e})')
+        if kept:
+            track_sets.append((f'backup of {kept[1]["date"]}, {kept[1]["age"]} days old',kept[0],kept[1]))
+            if not fresh_all_ok: print(f'{country}: OSM tracks from the backup of {kept[1]["date"]} ({kept[1]["age"]} days old, {kept[1]["ways"]} ways)')
+        elif not fresh_all_ok: print(f'warning: {country}: no tracks ({why_not}) – trains stay as the feed draws them')
+        if not track_sets: tracks=None
     cut=os.path.join(d,'cut'); shutil.rmtree(cut,ignore_errors=True)
     env=dict(os.environ,START=start,DAYS='60')
     subprocess.run([sys.executable,'-I',os.path.join(HERE,'slice.py'),country,border,c['borders']['name'],cut]+zips,check=True,env=env)
@@ -72,9 +89,11 @@ for country,c in src.items():
             except Exception as e: print(f'warning: {rid}: sea lanes failed ({e}) – ferries stay straight')
         if tracks:
             try:
-                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'railshapes.py'),dst,tracks],check=True,timeout=1800,capture_output=True,text=True)
-                print(f'{rid}: {r.stdout.strip()}')
-            except Exception as e: print(f'warning: {rid}: rail tracks failed ({e}) – trains stay as the feed draws them')
+                label,found,hops=trackbackup.apply(dst,rid,track_sets)
+                if label=='fresh': fresh_cov[rid]=[found,hops]
+                elif hops or label is None: fresh_all_ok=False   # the fresh set missed or did not fit here
+                if label is None: print(f'warning: {rid}: no track set fits – trains stay as the feed draws them')
+            except Exception as e: fresh_all_ok=False; print(f'warning: {rid}: rail tracks failed ({e}) – trains stay as the feed draws them')
         trips,stops,ok_today=check(dst); size=os.path.getsize(dst)
         why=None
         if trips==0 or stops==0: why='empty'
@@ -82,9 +101,11 @@ for country,c in src.items():
         elif rid in prev and size < prev[rid]['bytes']*0.5 and not (rid=='fi-trains' and start<='20261211'): why=f"size fell from {prev[rid]['bytes']} to {size}"   # 09.12: fi-trains is passenger-only, a third of the old size
         if why:
             problems.append(f'{rid}: {why} – not published'); os.remove(dst); continue
-        regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,
+        regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,'built':today.isoformat(),
                         'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
                         'attribution':'; '.join(sorted({f['attribution'] for f in c['feeds']}))})
+    if tracks and fresh_all_ok and track_sets and track_sets[0][0]=='fresh':
+        trackbackup.save(out,country,tracks,fresh_cov,today); print(f'{country}: track backup renewed ({trackbackup.ways(tracks)} ways)')
     # 10.12: Sweden's full file stays for the coverage report (coverage.py, a later workflow step) –
     # only the server has its key. Moved out of the folder removed below; never published.
     if country=='se':
@@ -111,6 +132,17 @@ try:
                     'attribution':'Wasaline, Eckerö Linjen, Finnlines (operators’ timetables)'})
 except Exception as e:
     problems.append(f'ferry-nordic: {e} – not published')
+# 15.12 (Sergei + GPT): a region left out tonight is still served – its file on the release is
+# yesterday's (only what passed is uploaded, nothing is deleted). The manifest says so, with the
+# file's age, so the checks see what the app gets. Not past 30 days; the problem stays listed.
+built_ids={r['id'] for r in regions}
+for rid,r in prev.items():
+    if rid in built_ids or not any(p.startswith(rid+':') or p.startswith(r.get('country','')+'/') for p in problems): continue
+    built=r.get('built') or r.get('kept') or prev_generated
+    try: age=(today-datetime.date.fromisoformat(built)).days
+    except Exception: age=None
+    if age is None or age>30: problems.append(f'{rid}: last good file too old to keep ({built})'); continue
+    regions.append(dict(r,built=built,kept=True)); print(f'{rid}: last good file of {built} ({age} days old) stays on the release')
 json.dump({'generated':datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),'validFrom':start,'days':60,
            'regions':regions,'problems':problems},open(os.path.join(out,'manifest.json'),'w'),ensure_ascii=False,indent=1)
 print(f'{len(regions)} regions, {len(problems)} problems'); [print(' -',p) for p in problems]
