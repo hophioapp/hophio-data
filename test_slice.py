@@ -45,7 +45,7 @@ class SliceBadStops(unittest.TestCase):
             with zipfile.ZipFile(fz, 'w') as z:
                 z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Oslo\n')
                 z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,HUR,1002\n')
-                z.writestr('trips.txt', 'route_id,service_id,trip_id,trip_headsign\nR1,S,T1,Kirkenes\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id,trip_headsign\nR1,S,T1,D\n')
                 z.writestr('calendar_dates.txt', 'service_id,date,exception_type\nS,20261215,1\nS,20261218,1\nS,20261201,1\n')
                 z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\n' + ''.join(f'{c},{c},{60 + i},{8 + i}\n' for i, c in enumerate('ABCDEF')))
                 calls = [('A', '20:30:00', '20:30:00'), ('B', '27:00:00', '27:15:00'), ('C', '33:45:00', '44:00:00'),
@@ -63,6 +63,10 @@ class SliceBadStops(unittest.TestCase):
             days = {}
             for r in rows('calendar_dates.txt'): days.setdefault(r['service_id'], []).append(dt.datetime.strptime(r['date'], '%Y%m%d'))
             svc = {r['trip_id']: r['service_id'] for r in rows('trips.txt')}
+            # 17.12: past the town of its sign (D) the ship sails to F – and says so.
+            first_call = {}
+            for r in rows('stop_times.txt'): first_call.setdefault(r['trip_id'], r['stop_id'][-1])
+            for r in rows('trips.txt'): self.assertEqual(r['trip_headsign'], 'F' if first_call[r['trip_id']] >= 'D' else 'D')
             last = {}
             for r in rows('stop_times.txt'): last[r['trip_id']] = max(last.get(r['trip_id'], 0), int(r['stop_sequence']))
             got = set()

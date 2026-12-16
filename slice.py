@@ -140,6 +140,7 @@ def split_sailings(z,routes,cal,cd):
     for r in R(z,'stop_times.txt'):
         if r['trip_id'] in sail and int((r['arrival_time'] or '0').split(':')[0])>=48: far.add(r['trip_id'])
     if not far: return set(),[],{},[]
+    names={r['stop_id']:r.get('stop_name') or '' for r in R(z,'stops.txt')}
     rows=collections.defaultdict(list)
     for r in R(z,'stop_times.txt'):
         if r['trip_id'] in far and r['arrival_time'] and r['departure_time']: rows[r['trip_id']].append(r)
@@ -160,12 +161,17 @@ def split_sailings(z,routes,cal,cd):
     for t in sorted(far):
         rs=sorted(rows[t],key=lambda r:int(r['stop_sequence'])); ps=parts([(hms(r['arrival_time']),hms(r['departure_time'])) for r in rs])
         if not ps: continue
+        # 17.12: the sign says "Kirkenes" all the way, also on the way back to Bergen: once the ship
+        # has called there and sails on, its sign is where the run ends (as Entur shows it).
+        sign=(sail[t].get('trip_headsign') or '').strip().lower(); nm=[names.get(r['stop_id'],'') for r in rs]
+        turn=max((i for i,n in enumerate(nm[:-1]) if sign and n.lower().startswith(sign)),default=None)
         gone.add(t); sails=dates(sail[t]['service_id'])
         for a,b,day in ps:
             id_=f'{t}~day{day}'; on=sorted(x for x in (s+datetime.timedelta(days=day) for s in sails) if START<=x<=END)
             if not on: continue
             # Its own drawing would lead the ship over the same water twice: the sea lanes draw it.
-            new.append(dict(sail[t],trip_id=id_,service_id=id_,shape_id=''))
+            back={'trip_headsign':nm[-1]} if turn is not None and a>=turn and nm[-1] else {}
+            new.append(dict(sail[t],trip_id=id_,service_id=id_,shape_id='',**back))
             days+=[{'service_id':id_,'date':x.strftime('%Y%m%d'),'exception_type':'1'} for x in on]
             times[id_]=[dict(r,trip_id=id_,arrival_time=clock(hms(r['arrival_time'])-day*DAY),departure_time=clock(hms(r['departure_time'])-day*DAY)) for r in rs[a:b+1]]
     return gone,new,times,days
