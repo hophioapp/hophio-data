@@ -9,10 +9,17 @@
 #
 # usage: python3 -I seashapes.py <region.zip> <lanes.json>
 #        python3 -I seashapes.py --fetch <south,west,north,east> <lanes.json>   (OSM ferry ways)
-import sys, os, json, csv, io, zipfile, math, hashlib, time, urllib.request, urllib.parse
+import sys, os, json, csv, io, zipfile, math, hashlib, heapq, time, urllib.request, urllib.parse
 
-FERRY_TYPES = {'4', '1000', '1200'}
 NEAR = 500.0   # m: a pier "on" a way
+DETOUR = 2.0   # a hop over joined ways: at most this many times the straight distance (+1 km)
+
+def is_ferry(route_type):
+    """4 and the extended types 1000–1021 (water) and 1200 (ferry). 16.12: only 4, 1000 and 1200
+    were read, and Norway writes 1004 (car ferry) and 1014 (express boat) – every Norwegian boat
+    kept its pier-to-pier straight line across the islands (Grytåga – Forvik)."""
+    t = (route_type or '').strip()
+    return t == '4' or t == '1200' or (len(t) == 4 and t.startswith('10'))
 
 def dist(a, b):
     k = math.cos(math.radians((a[0] + b[0]) / 2))
@@ -38,6 +45,8 @@ def fetch(bbox, out):
                 pass
         time.sleep(20 * (attempt + 1))
     raise RuntimeError('overpass: no answer')
+
+END = (999.0, 999.0)   # the goal's own node
 
 class Lanes:
     def __init__(self, ways):
@@ -74,20 +83,72 @@ class Lanes:
             part = w[ia:ib + 1] if ia < ib else list(reversed(w[ib:ia + 1]))
             score = da + db
             if best is None or score < best[0]: best = (score, part)
-        return best[1] if best else None
+        return best[1] if best else self.joined(a, b)
+
+    def graph(self):
+        """The ways as one network: they meet where they share a point (a lane drawn in pieces, a
+        branch to an island pier). Built on the first hop no single way covers."""
+        if not hasattr(self, 'next'):
+            self.next = {}
+            for w in self.ways:
+                for p, q in zip(w, w[1:]):
+                    d = dist(p, q)
+                    self.next.setdefault(tuple(p), []).append((tuple(q), d))
+                    self.next.setdefault(tuple(q), []).append((tuple(p), d))
+        return self.next
+
+    def joined(self, a, b):
+        """The shortest way a→b over joined ferry ways, or None: both piers within NEAR of the
+        network, no longer than DETOUR times the straight line."""
+        g = self.graph()
+        def near(p):
+            out = {}
+            for wi in self.near_ways(p):
+                d, i = self.closest(self.ways[wi], p)
+                if d <= NEAR: out[tuple(self.ways[wi][i])] = d
+            return out
+        start, goal = near(a), near(b)
+        if not start or not goal: return None
+        limit = dist(a, b) * DETOUR + 1000
+        best, prev, done = dict(start), {}, set()
+        heap = [(d, p) for p, d in start.items()]
+        heapq.heapify(heap)
+        end = None
+        while heap:
+            d, p = heapq.heappop(heap)
+            if p == END: end = p; break
+            if p in done or d > limit: continue
+            done.add(p)
+            if p in goal and d + goal[p] < best.get(END, 1e18):
+                best[END] = d + goal[p]; prev[END] = p; heapq.heappush(heap, (best[END], END))
+            for q, l in g.get(p, ()):
+                if d + l < best.get(q, 1e18):
+                    best[q] = d + l; prev[q] = p; heapq.heappush(heap, (d + l, q))
+        if end is None or best[END] > limit: return None
+        line, p = [], prev[END]
+        while p is not None: line.append(p); p = prev.get(p)
+        line.reverse()
+        return line if len(line) > 1 else None
 
 def rewrite(zpath, lanes):
     z = zipfile.ZipFile(zpath)
     names = z.namelist()
     read = lambda n: list(csv.DictReader(io.TextIOWrapper(z.open(n), 'utf-8-sig')))
     routes = {r['route_id']: r for r in read('routes.txt')}
-    ferry = {k for k, r in routes.items() if r.get('route_type') in FERRY_TYPES}
+    ferry = {k for k, r in routes.items() if is_ferry(r.get('route_type'))}
     trips = read('trips.txt')
     # Every ferry trip: one without a shape gets the lanes (straight where there is none); one
     # with the operator's shape gets them only when EVERY hop is on an OSM lane (02.12: Sweden's
     # operator shapes are coarse zigzags across islands – the map's ferry lines are better).
     todo = {t['trip_id'] for t in trips if t['route_id'] in ferry}
-    had = {t['trip_id'] for t in trips if t['trip_id'] in todo and (t.get('shape_id') or '').strip()}
+    # 16.12: an operator "shape" that is only the piers joined (Entur draws the boats so) says
+    # nothing about the way: there the hops that have a lane take it, the others stay straight.
+    shape = {t['trip_id']: (t.get('shape_id') or '').strip() for t in trips if t['trip_id'] in todo}
+    points, wanted = {}, set(shape.values()) - {''}
+    if wanted and 'shapes.txt' in names:
+        with z.open('shapes.txt') as f:
+            for r in csv.DictReader(io.TextIOWrapper(f, 'utf-8-sig')):
+                if r['shape_id'] in wanted: points[r['shape_id']] = points.get(r['shape_id'], 0) + 1
     if not todo:
         return 0, 0
     stops = {s['stop_id']: (float(s['stop_lat']), float(s['stop_lon'])) for s in read('stops.txt') if s.get('stop_lat')}
@@ -100,21 +161,22 @@ def rewrite(zpath, lanes):
         if ids not in shape_of:
             pts = [p for p in (stops.get(i) for i in ids) if p]
             line = [pts[0]] if pts else []
-            all_on_lanes = True
+            all_on_lanes, some = True, False
             for a, b in zip(pts, pts[1:]):
                 hops += 1
                 part = lanes.hop(a, b)
-                if part: matched += 1; line += part
+                if part: matched += 1; line += part; some = True
                 else: all_on_lanes = False
                 line.append(b)
             sid = 'sea_' + hashlib.sha1('|'.join(ids).encode()).hexdigest()[:12]
-            shape_of[ids] = (sid, all_on_lanes)
+            shape_of[ids] = (sid, all_on_lanes, some and len(pts))
             shapes[sid] = line
-        sid, full = shape_of[ids]
+        sid, full, piers = shape_of[ids]
+        plain = piers and shape.get(t) and points.get(shape[t], 0) <= piers
         # Only a line that is on the map's lanes end to end (independent audit W15/T14: a hop with
         # no lane must not be drawn as if it were the real corridor). Otherwise the trip keeps
         # what it had – the operator's shape, or none (the app then joins the piers plainly).
-        if full: shape_of[t] = sid
+        if full or plain: shape_of[t] = sid
     used = set()
     for t in trips:
         v = shape_of.get(t['trip_id'])

@@ -73,5 +73,34 @@ class OperatorShapes(unittest.TestCase):
         self.assertTrue(trips['t1'].startswith('sea_'), 'A→B→C all on the lane: the lane wins')
         self.assertEqual(trips['t3'], 'op2', 'C→D has no lane: the operator shape stays')
 
+class Norway(unittest.TestCase):
+    """16.12 (owner, 167 at Grytåga: a straight line across the land)."""
+    def test_norwegian_boats_are_ferries(self):
+        for t in ('4', '1000', '1004', '1014', '1200'): self.assertTrue(S.is_ferry(t), t)
+        for t in ('3', '700', '704', '100', '1100', '1501', ''): self.assertFalse(S.is_ferry(t), t)
+
+    def test_a_lane_drawn_in_pieces(self):
+        l = S.Lanes([LANE[:3], LANE[2:4]])
+        part = l.hop(A, B)
+        self.assertIn((59.44, 18.34), part); self.assertEqual((part[0], part[-1]), (A, B))
+        self.assertIsNone(l.hop(A, D), 'no pier on the network there')
+
+    def test_no_long_way_round(self):
+        far = [A, (59.9, 18.3), (59.9, 18.42), C]
+        self.assertIsNone(S.Lanes([far[:2], far[1:]]).hop(A, C))
+
+    def test_piers_joined_by_the_operator_take_the_lanes_there_are(self):
+        d = tempfile.mkdtemp(); z = os.path.join(d, 'r.zip'); gtfs(z, with_d=True)
+        zz = zipfile.ZipFile(z); files = {n: zz.read(n).decode() for n in zz.namelist()}; zz.close()
+        files['routes.txt'] = files['routes.txt'].replace('1,1000', '1,1014')
+        files['trips.txt'] = files['trips.txt'].replace('F,S,t3,', 'F,S,t3,op')
+        files['stop_times.txt'] = files['stop_times.txt'].replace('t3,10:00:00,10:00:00,C,1', 't3,09:50:00,09:50:00,A,0\nt3,10:00:00,10:00:00,C,1')
+        files['shapes.txt'] = 'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nop,59.4,18.3,0\nop,59.4,18.42,1\nop,59.6,18.9,2\n'
+        with zipfile.ZipFile(z, 'w') as w:
+            for n, t in files.items(): w.writestr(n, t)
+        S.rewrite(z, S.Lanes([LANE]))
+        t3 = next(t for t in read(z, 'trips.txt') if t['trip_id'] == 't3')
+        self.assertTrue(t3['shape_id'].startswith('sea_'))
+
 if __name__ == '__main__':
     unittest.main()
