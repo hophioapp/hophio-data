@@ -49,7 +49,8 @@ def dist(a, b):
 
 
 class Feed:
-    def __init__(self, path, names=None, start=None):
+    def __init__(self, path, names=None, start=None, days=DAYS):
+        self.days = days
         z = zipfile.ZipFile(path)
         self.agency = {a.get('agency_id', ''): a['agency_name'] for a in rows(z, 'agency.txt')}
         one = next(iter(self.agency.values()), '')
@@ -71,7 +72,7 @@ class Feed:
 
     def _calendar(self, z, start):
         start = start or dt.date.today()
-        days = [start + dt.timedelta(d) for d in range(DAYS)]
+        days = [start + dt.timedelta(d) for d in range(self.days)]
         out = collections.defaultdict(set)
         wd = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
         for c in rows(z, 'calendar.txt'):
@@ -224,6 +225,121 @@ def report(P, O, res, args):
     open(args.report, 'w').write('\n'.join(L))
 
 
+def remove_trips(path, drop, alias, dates=None):
+    """The zip again without the dropped trips; their ids become aliases of the trips kept.
+    dates: trip → the only days it still runs (its own service, calendar_dates.txt)."""
+    dates = dates or {}; own = lambda t: t + '~days'
+    z = zipfile.ZipFile(path); tmp = path + '.dedup'
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as out:
+        for name in z.namelist():
+            if name == 'calendar_dates.txt' and dates:
+                rd = csv.DictReader(io.TextIOWrapper(z.open(name), 'utf-8-sig')); b = io.StringIO()
+                w = csv.DictWriter(b, rd.fieldnames); w.writeheader(); w.writerows(rd)
+                for t, ds in dates.items():
+                    for d in sorted(ds): w.writerow({'service_id': own(t), 'date': d.strftime('%Y%m%d'), 'exception_type': '1'})
+                out.writestr(name, b.getvalue()); continue
+            if name not in ('trips.txt', 'stop_times.txt', 'trip_aliases.txt'):
+                out.writestr(name, z.read(name)); continue
+            rd = csv.reader(io.TextIOWrapper(z.open(name), 'utf-8-sig'))
+            head = next(rd); b = io.StringIO(); w = csv.writer(b); w.writerow(head)
+            col = head.index('trip_id')
+            if name == 'trip_aliases.txt':
+                rows_ = list(rd)
+                keep_of = {a: k for k, a in alias}   # removed id → kept id
+                for r in rows_: w.writerow([keep_of.get(r[0], r[0])] + r[1:])   # a folded copy of a removed trip follows it
+                for k, a in alias: w.writerow([k, a])
+            else:
+                sv = head.index('service_id') if name == 'trips.txt' else None
+                for r in rd:
+                    if r[col] in drop: continue
+                    if sv is not None and r[col] in dates: r[sv] = own(r[col])
+                    w.writerow(r)
+            out.writestr(name, b.getvalue())
+        if dates and 'calendar_dates.txt' not in z.namelist():
+            out.writestr('calendar_dates.txt', 'service_id,date,exception_type\n' + ''.join(
+                f"{own(t)},{d.strftime('%Y%m%d')},1\n" for t, ds in dates.items() for d in sorted(ds)))
+        if 'trip_aliases.txt' not in z.namelist():
+            b = io.StringIO(); w = csv.writer(b); w.writerow(['trip_id', 'alias_trip_id'])
+            for k, a in alias: w.writerow([k, a])
+            out.writestr('trip_aliases.txt', b.getvalue())
+    import os; os.replace(tmp, path)
+
+
+LOOSE_S, LOOSE_SHARE = 300, 0.8
+
+
+def norm_op(s): return re.sub(r'\W', '', (s or '').lower())
+
+
+def same_number(a, b):
+    """'437' and '437H' (a school-day variant), or one source without a number."""
+    d = lambda x: re.match(r'\d*', x).group(0)
+    return a == b or not a or not b or bool(d(a)) and d(a) == d(b)
+
+
+def same_bus(a, b):
+    """16.12 (VARELY): two sources print one regional bus with other minutes or other ends (the city
+    file shows only its own zone). The SHORTER run's stops lie on the longer one, in order, at least
+    LOOSE_SHARE of them within ±LOOSE_S. Only for pairs of sources marked 'loose', and only
+    between trips of the same operator – asked by the caller."""
+    s, l = (a, b) if len(a) <= len(b) else (b, a)
+    if len(s) < MIN_TIMED: return False
+    j, ok = 0, 0
+    for p, tm in s:
+        k = j
+        while k < len(l) and (dist(l[k][0], p) > STOP_M or abs(l[k][1] - tm) > LOOSE_S): k += 1
+        if k < len(l): ok += 1; j = k + 1
+    return ok >= LOOSE_SHARE * len(s)
+
+
+def apply_loose(path, existing, new, start=None):
+    """16.12 (Sergei: add VARELY): `new` joins a region that already has some of its buses from
+    `existing` sources. Same operator, number and bus (same_bus): the run that is clearly longer
+    (over 10 % more stops) stays, otherwise the existing one. The other gives way on the dates both
+    have. The removed id becomes an alias. Returns (dropped existing, dropped new, fewer dates)."""
+    F = Feed(path, start=start, days=61)   # the whole published window
+    op = lambda t: norm_op(F.routes[F.trips[t]['route_id']][1]); num = lambda t: F.routes[F.trips[t]['route_id']][0]
+    G, B = 0.002, LOOSE_S
+    cell = lambda pt: (round(pt[0] / G), round(pt[1] / G))
+    N = [t for t in F.trips if t.startswith(new) and len(F.pts(t)) > 1]
+    ops = {op(t) for t in N}
+    idx = collections.defaultdict(set)
+    for t in F.trips:
+        # 'matka:varely:' lies under 'matka:' (the app lists it with Matkahuolto's county lines)
+        if not t.startswith(new) and any(t.startswith(x) for x in existing) and op(t) in ops:
+            for pt, tm in F.pts(t): idx[(op(t), cell(pt), tm // B)].add(t)
+    twins = collections.defaultdict(list)
+    for n in N:
+        seen = collections.Counter()
+        for pt, tm in F.pts(n):
+            c = cell(pt)
+            seen.update(set().union(*(idx.get((op(n), (c[0] + x, c[1] + y), tm // B + z), ()) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1))))
+        for o, k in seen.items():
+            if k >= MIN_TIMED and same_number(num(n), num(o)) and F.run_dates(n) & F.run_dates(o) and same_bus(F.pts(n), F.pts(o)):
+                twins[n].append(o)
+    # Each pair has a run that stays (clearly longer, else the existing one) and one that gives
+    # way on the dates both have: all its dates → dropped, some → it keeps only the others.
+    give = collections.defaultdict(set)
+    for n, os_ in twins.items():
+        for o in os_:
+            a, b = (o, n) if len(F.pts(o)) * 1.1 < len(F.pts(n)) else (n, o)
+            give[a].add(b)
+    drop, alias, trim = set(), [], {}
+    for x in sorted(give, key=lambda t: (len(F.pts(t)), t)):   # shortest first
+        ys = [y for y in give[x] if y not in drop]
+        left = F.run_dates(x) - set().union(*(F.run_dates(y) - trim.get(y, (set(),))[0] for y in ys)) if ys else F.run_dates(x)
+        if not left: drop.add(x); alias.append((ys[0], x))
+        elif left != F.run_dates(x): trim[x] = (F.run_dates(x) - left, left)
+    # the run kept may itself have been dropped later: follow to the one that stays
+    to = {a: k for k, a in alias}
+    def last(k):
+        while k in to: k = to[k]
+        return k
+    alias = [(last(k), a) for k, a in alias]
+    if drop or trim: remove_trips(path, drop, alias, {t: v[1] for t, v in trim.items()})
+    return sum(not t.startswith(new) for t in drop), sum(t.startswith(new) for t in drop), len(trim)
+
+
 def apply(path, preferred, others, start=None, links=()):
     """Nightly build, on one region zip that holds both sources (trip ids 'hsl:…', 'matka:…').
     Approved rules (Sergei, 09.12): a confirmed DUPLICATE of OTHER goes, the preferred trip stays;
@@ -265,32 +381,15 @@ def apply(path, preferred, others, start=None, links=()):
         if full and db and db <= set().union(*(F.run_dates(tp) for tp in full)):
             drop.add(to); alias.append((full[0], to))
     if not drop: return 0, 0
-    z = zipfile.ZipFile(path); tmp = path + '.dedup'
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as out:
-        for name in z.namelist():
-            if name not in ('trips.txt', 'stop_times.txt', 'trip_aliases.txt'):
-                out.writestr(name, z.read(name)); continue
-            rd = csv.reader(io.TextIOWrapper(z.open(name), 'utf-8-sig'))
-            head = next(rd); b = io.StringIO(); w = csv.writer(b); w.writerow(head)
-            col = head.index('trip_id')
-            if name == 'trip_aliases.txt':
-                rows_ = list(rd)
-                keep_of = {a: k for k, a in alias}   # removed id → kept id
-                for r in rows_: w.writerow([keep_of.get(r[0], r[0])] + r[1:])   # a folded copy of a removed trip follows it
-                for k, a in alias: w.writerow([k, a])
-            else:
-                for r in rd:
-                    if r[col] not in drop: w.writerow(r)
-            out.writestr(name, b.getvalue())
-        if 'trip_aliases.txt' not in z.namelist():
-            b = io.StringIO(); w = csv.writer(b); w.writerow(['trip_id', 'alias_trip_id'])
-            for k, a in alias: w.writerow([k, a])
-            out.writestr('trip_aliases.txt', b.getvalue())
-    import os; os.replace(tmp, path)
+    remove_trips(path, drop, alias)
     return len(drop), len(alias)
 
 
-if __name__ == '__main__' and len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == 'apply':
+if __name__ == '__main__' and len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == 'loose':
+    import sys
+    # dedup.py loose region.zip EXISTING_PREFIX[,…] NEW_PREFIX
+    print(apply_loose(sys.argv[2], sys.argv[3].split(','), sys.argv[4]))
+elif __name__ == '__main__' and len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == 'apply':
     import sys
     # dedup.py apply region.zip PREFERRED_PREFIX OTHER_PREFIX[,OTHER…] [LINK_JSON]
     import json

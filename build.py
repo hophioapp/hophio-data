@@ -20,7 +20,9 @@ def slug(s):
 def fetch(url,path,gzip=False):
     url=re.sub(r'\{(\w+)\}',lambda m: os.environ[m.group(1)],url)
     cmd=['curl','-sSLf','--retry','3','--max-time','1800','-o',path,url]+(['--compressed'] if gzip else [])
-    subprocess.run(cmd,check=True)
+    # 16.12: the error text goes into the public manifest.json – never the address, it can hold a key.
+    r=subprocess.run(cmd,stderr=subprocess.DEVNULL)
+    if r.returncode: raise RuntimeError(f'curl exit {r.returncode}')
 def check(zp):
     z=zipfile.ZipFile(zp); n=lambda f: sum(1 for _ in io.TextIOWrapper(z.open(f),'utf-8'))-1
     trips,stops=n('trips.txt'),n('stops.txt')
@@ -80,6 +82,13 @@ for country,c in src.items():
                                  check=True,capture_output=True,text=True,timeout=1800)
                 print(f'{rid}: duplicates (dropped, aliases) {r.stdout.strip()}')
             except Exception as e: print(f'warning: {rid}: duplicate check failed ({e}) – region kept as built')
+        # 16.12: a source that repeats part of the others' buses with its own minutes (VARELY).
+        for dl in c.get('dedup_loose',[]):
+            try:
+                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'dedup.py'),'loose',dst,','.join(dl['existing']),dl['new']],
+                                 check=True,capture_output=True,text=True,timeout=1800)
+                print(f"{rid}: same buses in {dl['new']} (dropped old, dropped new, fewer dates) {r.stdout.strip()}")
+            except Exception as e: print(f'warning: {rid}: {dl["new"]} duplicate check failed ({e}) – region kept as built')
         try:
             import ferries; n=ferries.snap_terminals(dst)
             if n: print(f'{rid}: {n} ferry quays moved onto the Tallinn terminal buildings')

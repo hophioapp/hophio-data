@@ -8,7 +8,7 @@ trips, and repeated runs are folded into one trip. Each region is checked before
 Files: the `latest` release – one zip per region and `manifest.json`.
 
 ## Sources and licences
-- Finland: HSL, Tampereen kaupunki / Nysse, Föli, Waltti cities, Fintraffic / digitraffic.fi trains – CC BY 4.0
+- Finland: HSL, Tampereen kaupunki / Nysse, Föli, Waltti cities, Fintraffic / digitraffic.fi trains, Traficom regional buses (VARELY) via © Digitransit – CC BY 4.0
 - Norway: Entur – NLOD
 - Sweden: Trafiklab / Samtrafiken (GTFS Sweden 3) – CC0
 - Region borders: Statistics Finland (CC BY 4.0), Kartverket via robhop/fylker-og-kommuner, okfse/sweden-geojson
