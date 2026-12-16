@@ -77,6 +77,7 @@ class Coverage(unittest.TestCase):
         subprocess.run([sys.executable, '-I', C.__file__, 'se', self.app, out, self.ref, '--days', '400'], check=True, capture_output=True)
         r = json.load(open(out))
         self.assertEqual((r['country'], r['days']), ('se', 400)); self.assertIn('at', r)
+        self.assertEqual(r['on_call'], [['Bus Co', '7', '', 1]])
 
 if __name__ == '__main__':
     unittest.main()

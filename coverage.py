@@ -61,6 +61,17 @@ def routes_running(path, prefix, days, today=None):
                                        tuple(running[r["route_id"]]))
     return out
 
+def on_call(path, days, today=None):
+    """16.12 (Östersund 154 and 164: in the national planner as plain buses, in none of our files):
+    the lines of type 1501 that slice.py leaves out as taxis on call – said aloud, so that a town's
+    missing line (Tools/town_official.py) can be told from a lost one."""
+    z = zipfile.ZipFile(path)
+    svc = active_services(z, days, today)
+    n = collections.Counter(t["route_id"] for t in rows(z, "trips.txt") if t["service_id"] in svc)
+    ag = {a.get("agency_id", ""): a["agency_name"] for a in rows(z, "agency.txt")}
+    return sorted([ag.get(r.get("agency_id", ""), ""), (r.get("route_short_name") or "").strip(), (r.get("route_long_name") or "").strip(), n[r["route_id"]]]
+                  for r in rows(z, "routes.txt") if n[r["route_id"]] and (r.get("route_type") or "").strip() == "1501")
+
 def compare(cc, ref, app_dir):
     """ref from routes_running; app_dir holds <cc>-*.zip and ferry-*.zip as the app gets them."""
     ids, keys, ferry_ops, trips = set(), set(), set(), set()
@@ -157,6 +168,7 @@ def main():
         ref.update(routes_running(p, os.path.basename(p)[:-4] + ":", days))
     res = compare(cc, ref, app_dir)
     res["details"] = [d for p in refs for d in describe(p, os.path.basename(p)[:-4] + ":", ref, set(res["missing_routes"]), days)][:60]
+    res["on_call"] = [x for p in refs for x in on_call(p, days)]
     res.update(at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), days=days, skipped_feeds=[])
     if res["app_files"] == 0 or res["reference"] == 0:
         sys.exit(f"coverage {cc}: nothing to compare (app files {res['app_files']}, reference lines {res['reference']})")
