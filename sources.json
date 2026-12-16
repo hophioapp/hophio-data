@@ -3,7 +3,7 @@
     "borders": {"url": "https://geo.stat.fi/geoserver/tilastointialueet/wfs?service=WFS&version=2.0.0&request=GetFeature&typeName=tilastointialueet:maakunta1000k&outputFormat=json&srsName=EPSG:4326", "name": "nimi",
                 "attribution": "Region borders: Statistics Finland (CC BY 4.0)"},
     "dedup": [{"preferred": "hsl:", "others": ["matka:", "waltti232:"], "links": [["Helsingin seudun liikenne", "*"]]}],
-    "dedup_loose": [{"existing": ["foli:", "waltti231:", "waltti239:", "waltti203:", "tampere:", "matka:"], "new": "matka:varely:"}],
+    "dedup_loose": [{"existing": ["foli:", "waltti231:", "waltti239:", "waltti203:", "tampere:", "matka:"], "new": "matka:varely:"}, {"existing": ["hsl:", "waltti", "foli:", "matka:"], "new": "harma:", "any_operator": true}, {"existing": ["hsl:", "waltti", "foli:", "matka:"], "new": "rauma:", "any_operator": true}, {"existing": ["hsl:", "waltti", "foli:", "matka:"], "new": "matka:ingves:", "any_operator": true}, {"existing": ["hsl:", "waltti", "foli:", "matka:"], "new": "matka:korsisaari:", "any_operator": true, "existing_stays": true}],
     "feeds": [
       {"id": "hsl", "url": "https://infopalvelut.storage.hsldev.com/gtfs/hsl_google_transit.zip", "attribution": "HSL (CC BY 4.0)"},
       {"id": "tampere", "url": "https://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip", "attribution": "Tampereen kaupunki / Nysse (CC BY 4.0)"},
@@ -27,6 +27,10 @@
       {"id": "waltti249", "url": "https://tvv.fra1.digitaloceanspaces.com/249.zip", "attribution": "Waltti (CC BY 4.0)"},
       {"id": "matka", "url": "https://mobility.mobility-database.fintraffic.fi/static/digitransit_new.zip", "attribution": "Fintraffic (CC BY 4.0)"},
       {"id": "matka:varely", "url": "https://api.digitransit.fi/routing-data/v3/finland/VARELY-gtfs.zip?digitransit-subscription-key={DIGITRANSIT_KEY}", "attribution": "Traficom / Digitransit (CC BY 4.0)"},
+      {"id": "harma", "url": "https://api.digitransit.fi/routing-data/v3/finland/Harma-gtfs.zip?digitransit-subscription-key={DIGITRANSIT_KEY}", "attribution": "Traficom / Digitransit (CC BY 4.0)"},
+      {"id": "rauma", "url": "https://api.digitransit.fi/routing-data/v3/finland/Rauma-gtfs.zip?digitransit-subscription-key={DIGITRANSIT_KEY}", "attribution": "Traficom / Digitransit (CC BY 4.0)"},
+      {"id": "matka:ingves", "url": "https://api.digitransit.fi/routing-data/v3/finland/IngvesSvanback-gtfs.zip?digitransit-subscription-key={DIGITRANSIT_KEY}", "attribution": "Traficom / Digitransit (CC BY 4.0)"},
+      {"id": "matka:korsisaari", "url": "https://api.digitransit.fi/routing-data/v3/finland/Korsisaari-gtfs.zip?digitransit-subscription-key={DIGITRANSIT_KEY}", "attribution": "Traficom / Digitransit (CC BY 4.0)"},
       {"id": "fiferries", "url": "https://mobility.mobility-database.fintraffic.fi/static/ferries_cars.zip", "attribution": "Fintraffic (CC BY 4.0)"}
     ]
   },

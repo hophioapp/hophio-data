@@ -292,13 +292,16 @@ def same_bus(a, b):
     return ok >= LOOSE_SHARE * len(s)
 
 
-def apply_loose(path, existing, new, start=None):
+def apply_loose(path, existing, new, start=None, any_operator=False, existing_stays=False):
     """16.12 (Sergei: add VARELY): `new` joins a region that already has some of its buses from
     `existing` sources. Same operator, number and bus (same_bus): the run that is clearly longer
     (over 10 % more stops) stays, otherwise the existing one. The other gives way on the dates both
-    have. The removed id becomes an alias. Returns (dropped existing, dropped new, fewer dates)."""
+    have. The removed id becomes an alias. any_operator: the two sources write the operator their own
+    way ("INGSVA" – "Ingves & Svanbäck Ab Oy", Korsisaari – HSL who buys the line): number, stops and
+    minutes decide alone. existing_stays: the existing run is never given up, however short (HSL's: its
+    live buses name HSL's runs). Returns (dropped existing, dropped new, fewer dates)."""
     F = Feed(path, start=start, days=61)   # the whole published window
-    op = lambda t: norm_op(F.routes[F.trips[t]['route_id']][1]); num = lambda t: F.routes[F.trips[t]['route_id']][0]
+    op = lambda t: '' if any_operator else norm_op(F.routes[F.trips[t]['route_id']][1]); num = lambda t: F.routes[F.trips[t]['route_id']][0]
     G, B = 0.002, LOOSE_S
     cell = lambda pt: (round(pt[0] / G), round(pt[1] / G))
     N = [t for t in F.trips if t.startswith(new) and len(F.pts(t)) > 1]
@@ -322,7 +325,7 @@ def apply_loose(path, existing, new, start=None):
     give = collections.defaultdict(set)
     for n, os_ in twins.items():
         for o in os_:
-            a, b = (o, n) if len(F.pts(o)) * 1.1 < len(F.pts(n)) else (n, o)
+            a, b = (o, n) if not existing_stays and len(F.pts(o)) * 1.1 < len(F.pts(n)) else (n, o)
             give[a].add(b)
     drop, alias, trim = set(), [], {}
     for x in sorted(give, key=lambda t: (len(F.pts(t)), t)):   # shortest first
@@ -387,8 +390,9 @@ def apply(path, preferred, others, start=None, links=()):
 
 if __name__ == '__main__' and len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == 'loose':
     import sys
-    # dedup.py loose region.zip EXISTING_PREFIX[,…] NEW_PREFIX
-    print(apply_loose(sys.argv[2], sys.argv[3].split(','), sys.argv[4]))
+    # dedup.py loose region.zip EXISTING_PREFIX[,…] NEW_PREFIX [any-operator] [existing-stays]
+    print(apply_loose(sys.argv[2], sys.argv[3].split(','), sys.argv[4], any_operator='any-operator' in sys.argv[5:],
+                      existing_stays='existing-stays' in sys.argv[5:]))
 elif __name__ == '__main__' and len(__import__('sys').argv) > 1 and __import__('sys').argv[1] == 'apply':
     import sys
     # dedup.py apply region.zip PREFERRED_PREFIX OTHER_PREFIX[,OTHER…] [LINK_JSON]

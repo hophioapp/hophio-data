@@ -85,7 +85,7 @@ for country,c in src.items():
         # 16.12: a source that repeats part of the others' buses with its own minutes (VARELY).
         for dl in c.get('dedup_loose',[]):
             try:
-                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'dedup.py'),'loose',dst,','.join(dl['existing']),dl['new']],
+                r=subprocess.run([sys.executable,'-I',os.path.join(HERE,'dedup.py'),'loose',dst,','.join(dl['existing']),dl['new']]+(['any-operator'] if dl.get('any_operator') else [])+(['existing-stays'] if dl.get('existing_stays') else []),
                                  check=True,capture_output=True,text=True,timeout=1800)
                 print(f"{rid}: same buses in {dl['new']} (dropped old, dropped new, fewer dates) {r.stdout.strip()}")
             except Exception as e: print(f'warning: {rid}: {dl["new"]} duplicate check failed ({e}) – region kept as built')
