@@ -112,6 +112,63 @@ def train_line(long_name, agency_name):
     return ag
 def R(z,n):
     return csv.DictReader(io.TextIOWrapper(z.open(n),'utf-8-sig')) if n in z.namelist() else iter(())
+# 16.12 (the map-town check: Hurtigruten and Havila never called at Tromsø): one sailing of eleven
+# days, its times counted from the day it left Bergen ("278:45"). The app looks for runs that set out
+# yesterday, today or tomorrow – from the third day on the ship was nowhere, or on the wrong day.
+# A ship that sails past the end of its second day is cut into parts, each a run of its own days:
+# a part ends at the longest call of its second day and the next one starts there (the same ship).
+def hms(t): h,m,s=t.split(':'); return int(h)*3600+int(m)*60+int(s)
+def clock(t): return f'{t//3600:02}:{t//60%60:02}:{t%60:02}'
+DAY=86400
+def parts(calls):
+    """calls: [(arrival, departure)] → [(first, last, day)]: every time of a part is under 48 h after
+    the start of its own day (the day-th after the sailing's)."""
+    out=[]; i=0; n=len(calls)
+    while i<n-1:
+        day=calls[i][1]//DAY; end=(day+2)*DAY
+        fits=[j for j in range(i+1,n) if calls[j][0]<end]
+        if not fits: return None                       # two days at sea: leave the sailing as it is
+        if fits[-1]==n-1: out.append((i,n-1,day)); break
+        late=[j for j in fits if calls[j][0]>=end-DAY] or fits[-1:]
+        j=max(late,key=lambda j:(calls[j][1]-calls[j][0],j)); out.append((i,j,day)); i=j
+    return out
+def split_sailings(z,routes,cal,cd):
+    """→ (trip ids replaced, new trips, {new trip: its stop_times rows}, calendar_dates rows)."""
+    sail={r['trip_id']:r for r in R(z,'trips.txt') if FERRY(routes[r['route_id']]['route_type'])}
+    if not sail: return set(),[],{},[]
+    far=set()
+    for r in R(z,'stop_times.txt'):
+        if r['trip_id'] in sail and int((r['arrival_time'] or '0').split(':')[0])>=48: far.add(r['trip_id'])
+    if not far: return set(),[],{},[]
+    rows=collections.defaultdict(list)
+    for r in R(z,'stop_times.txt'):
+        if r['trip_id'] in far and r['arrival_time'] and r['departure_time']: rows[r['trip_id']].append(r)
+    wd=['monday','tuesday','wednesday','thursday','friday','saturday','sunday']
+    def dates(sid):
+        d=set(); lo=START-datetime.timedelta(days=40)
+        for c in cal:
+            if c['service_id']==sid:
+                for k in range((END-lo).days+1):
+                    x=lo+datetime.timedelta(days=k)
+                    if c['start_date']<=x.strftime('%Y%m%d')<=c['end_date'] and c[wd[x.weekday()]]=='1': d.add(x)
+        for c in cd:
+            if c['service_id']==sid:
+                x=datetime.datetime.strptime(c['date'],'%Y%m%d').date()
+                (d.add if c['exception_type']=='1' else d.discard)(x)
+        return d
+    gone,new,times,days=set(),[],{},[]
+    for t in sorted(far):
+        rs=sorted(rows[t],key=lambda r:int(r['stop_sequence'])); ps=parts([(hms(r['arrival_time']),hms(r['departure_time'])) for r in rs])
+        if not ps: continue
+        gone.add(t); sails=dates(sail[t]['service_id'])
+        for a,b,day in ps:
+            id_=f'{t}~day{day}'; on=sorted(x for x in (s+datetime.timedelta(days=day) for s in sails) if START<=x<=END)
+            if not on: continue
+            # Its own drawing would lead the ship over the same water twice: the sea lanes draw it.
+            new.append(dict(sail[t],trip_id=id_,service_id=id_,shape_id=''))
+            days+=[{'service_id':id_,'date':x.strftime('%Y%m%d'),'exception_type':'1'} for x in on]
+            times[id_]=[dict(r,trip_id=id_,arrival_time=clock(hms(r['arrival_time'])-day*DAY),departure_time=clock(hms(r['departure_time'])-day*DAY)) for r in rs[a:b+1]]
+    return gone,new,times,days
 stat=collections.Counter(); writers={}
 def W(b,fname,fields):
     k=(b,fname)
@@ -122,13 +179,20 @@ def W(b,fname,fields):
 for fp in feeds:
     name=os.path.basename(fp)[:-4]; z=zipfile.ZipFile(fp); P=name+':'
     act=set(); cal=list(R(z,'calendar.txt')); cd=list(R(z,'calendar_dates.txt'))
+    routes={r['route_id']:r for r in R(z,'routes.txt')}
+    gone,sail_trips,sail_times,sail_days=split_sailings(z,routes,cal,cd); cd+=sail_days
+    stat['sailings_split']+=len(gone); stat['sailing_parts']+=len(sail_trips)
+    def stop_times():
+        rd=R(z,'stop_times.txt')
+        for r in rd:
+            if r['trip_id'] not in gone: yield r
+        for rs in sail_times.values(): yield from (dict(r) for r in rs)
     for r in cal:
         if r['start_date']<=E8 and r['end_date']>=S8: act.add(r['service_id'])
     for r in cd:
         if r['exception_type']=='1' and S8<=r['date']<=E8: act.add(r['service_id'])
-    routes={r['route_id']:r for r in R(z,'routes.txt')}
     trips={}
-    for r in R(z,'trips.txt'):
+    for r in [x for x in R(z,'trips.txt') if x['trip_id'] not in gone]+sail_trips:
         if r['service_id'] not in act: stat['drop_inactive']+=1; continue
         rt=routes[r['route_id']]['route_type']
         if AIR(rt): stat['drop_air']+=1; continue
@@ -184,15 +248,14 @@ for fp in feeds:
     treg=collections.defaultdict(collections.Counter)
     sea={t for t,r in trips.items() if FERRY(routes[r['route_id']]['route_type'])}
     out_=set(); th=collections.defaultdict(lambda: True); sin={}
-    with z.open('stop_times.txt') as f:
-        for r in csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')):
-            if r['trip_id'] in trips and r['stop_id'] not in bad:
-                treg[r['trip_id']][sr(r['stop_id'])]+=1
-                if r['trip_id'] in sea:
-                    sid=r['stop_id']; pt=where(stops[sid])
-                    if sid not in sin: sin[sid]=inside(*pt) or near_land(*pt)
-                    if not sin[sid]: out_.add(r['trip_id'])
-                    if not (near(pt,TLL) or near(pt,HEL)): th[r['trip_id']]=False
+    for r in stop_times():
+        if r['trip_id'] in trips and r['stop_id'] not in bad:
+            treg[r['trip_id']][sr(r['stop_id'])]+=1
+            if r['trip_id'] in sea:
+                sid=r['stop_id']; pt=where(stops[sid])
+                if sid not in sin: sin[sid]=inside(*pt) or near_land(*pt)
+                if not sin[sid]: out_.add(r['trip_id'])
+                if not (near(pt,TLL) or near(pt,HEL)): th[r['trip_id']]=False
     tb={}
     fold={}   # route_id -> (new route_id, line name): Swedish rail only (train_line)
     if country=='se':
@@ -214,16 +277,16 @@ for fp in feeds:
         elif rt in RAIL: b=f'{country}_trains'
         elif shared_line(routes[trips[t]['route_id']]): b=f'{country}_shared'
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
+        elif t in sail_times: b=f'{country}_intercity'   # the parts of one sailing stay together
         else: b=c.most_common(1)[0][0]
         tb[t]=b; stat['trips_'+b]+=1
     useds=collections.defaultdict(set); used=collections.defaultdict(set); usedr=collections.defaultdict(set); useshape=collections.defaultdict(set)
-    with z.open('stop_times.txt') as f:
-        rd=csv.DictReader(io.TextIOWrapper(f,'utf-8-sig')); fl=rd.fieldnames
-        for r in rd:
-            b=tb.get(r['trip_id'])
-            if b is None or r['stop_id'] in bad: continue
-            useds[b].add(r['stop_id']); r['trip_id']=P+r['trip_id']; r['stop_id']=P+r['stop_id']
-            W(b,'stop_times.txt',fl).writerow(r)
+    fl=R(z,'stop_times.txt').fieldnames
+    for r in stop_times():
+        b=tb.get(r['trip_id'])
+        if b is None or r['stop_id'] in bad: continue
+        useds[b].add(r['stop_id']); r['trip_id']=P+r['trip_id']; r['stop_id']=P+r['stop_id']
+        W(b,'stop_times.txt',fl).writerow(r)
     for t,b in tb.items():
         r=dict(trips[t])
         if r['route_id'] in fold:

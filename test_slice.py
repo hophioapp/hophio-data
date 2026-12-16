@@ -38,6 +38,47 @@ class SliceBadStops(unittest.TestCase):
                              [('sweden3:T1', 'sweden3:A'), ('sweden3:T1', 'sweden3:B')])
             self.assertEqual([r['trip_id'] for r in rows('trips.txt')], ['sweden3:T1'])
 
+    def test_long_sailing_split(self):
+        # 16.12: Bergen – Kirkenes, four days in one run. Every call must be there on its own day.
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'entur.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Oslo\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,HUR,1002\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id,trip_headsign\nR1,S,T1,Kirkenes\n')
+                z.writestr('calendar_dates.txt', 'service_id,date,exception_type\nS,20261215,1\nS,20261218,1\nS,20261201,1\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\n' + ''.join(f'{c},{c},{60 + i},{8 + i}\n' for i, c in enumerate('ABCDEF')))
+                calls = [('A', '20:30:00', '20:30:00'), ('B', '27:00:00', '27:15:00'), ('C', '33:45:00', '44:00:00'),
+                         ('D', '57:45:00', '60:45:00'), ('E', '83:00:00', '83:30:00'), ('F', '90:00:00', '90:00:00')]
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n' +
+                           ''.join(f'T1,{a},{b},{s},{i + 1}\n' for i, (s, a, b) in enumerate(calls)))
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Nord'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[3, 57], [20, 57], [20, 70], [3, 70], [3, 57]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'no', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261216', 'DAYS': '30'})
+            rows = lambda f: list(csv.DictReader(open(os.path.join(out, 'no_intercity', f), encoding='utf-8')))
+            import datetime as dt
+            days = {}
+            for r in rows('calendar_dates.txt'): days.setdefault(r['service_id'], []).append(dt.datetime.strptime(r['date'], '%Y%m%d'))
+            svc = {r['trip_id']: r['service_id'] for r in rows('trips.txt')}
+            last = {}
+            for r in rows('stop_times.txt'): last[r['trip_id']] = max(last.get(r['trip_id'], 0), int(r['stop_sequence']))
+            got = set()
+            for r in rows('stop_times.txt'):
+                h, m, _ = map(int, r['departure_time'].split(':'))
+                self.assertLess(h, 72)
+                self.assertLess(int(r['arrival_time'].split(':')[0]), 48)
+                if int(r['stop_sequence']) < last[r['trip_id']]:
+                    for x in days[svc[r['trip_id']]]: got.add((r['stop_id'][-1], x + dt.timedelta(hours=h, minutes=m)))
+            want = set()
+            for start in (dt.datetime(2026, 12, 15), dt.datetime(2026, 12, 18)):
+                for s, _, b in calls[:-1]:
+                    h, m, _ = map(int, b.split(':')); want.add((s, start + dt.timedelta(hours=h, minutes=m)))
+            first = dt.datetime(2026, 12, 16)   # what left before the window is not needed
+            self.assertEqual({g for g in got if g[1] >= first + dt.timedelta(days=1)}, {w for w in want if w[1] >= first + dt.timedelta(days=1)})
+
     def test_station_far_from_quays_moved(self):
         # 04.12: Prästgatan's station sat in Norway (lon 7.61) while its quay is in Dalarna.
         with tempfile.TemporaryDirectory() as d:
