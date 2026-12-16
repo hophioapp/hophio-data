@@ -25,6 +25,9 @@ with z.open('stop_times.txt') as f:
 first={}; group=collections.defaultdict(list)
 for t,rs in rows.items():
     rs.sort(); tr=trips[t]
+    # 16.12: a run whose calendar has not one day (Varsinais-Suomi's 28A) – its line stood at its
+    # stops with "no departures" on every tab. It never runs: it does not go into the app.
+    if not days[tr['service_id']]: continue
     # 13.12: the train number too – Västtågen 13892 (weekends) was folded into 13846 and shown as 13846.
     key=(tr['route_id'],tr.get('direction_id',''),tr.get('trip_headsign',''),tr.get('wheelchair_accessible',''),tr.get('trip_short_name',''),tuple(x[1:] for x in rs))
     if key in first: group[first[key]].append(t)

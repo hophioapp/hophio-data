@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def raw(path):
     cal = 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
     cal += 'WD,1,1,1,1,1,0,0,20261201,20261231\nSA,0,0,0,0,0,1,0,20261201,20261231\nSU,0,0,0,0,0,0,1,20261201,20261231\n'
+    cal += 'NEVER,0,0,0,0,0,0,0,20261201,20261231\n'
     cd = 'service_id,date,exception_type\nHOL,20261226,1\nWD,20261224,2\nXTRA,20261227,1\n'
     trips = 'route_id,service_id,trip_id,direction_id,trip_headsign\n'
     st = 'trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n'
@@ -23,6 +24,7 @@ def raw(path):
     for k, svc in enumerate(['WD', 'SA', 'SU']): run(f'r9_{k}', svc, 9 * 60)                       # another run, 3 calendars
     run('r10', 'WD', 10 * 60); run('r10b', 'WD', 10 * 60 + 1)                                      # different times: kept apart
     run('r11', 'WD', 11 * 60); run('r11ban', 'SA', 11 * 60, ban='1')                              # pickup ban differs: kept apart
+    run('r12', 'NEVER', 12 * 60)                                                                   # no day at all (16.12)
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Helsinki\n')
         z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,1,3\n')
@@ -72,7 +74,7 @@ class Fold(unittest.TestCase):
         self.assertEqual(len(kept), 6, kept)                 # r8, r9, r10, r10b, r11, r11ban
         self.assertEqual(len(kept) + len(aliases), 12, 'kept + folded = raw trips (FeedSanity counts both)')
         for t in [r['trip_id'] for r in read(self.raw, 'trips.txt')]:
-            self.assertTrue(t in kept or aliases.get(t) in kept, f'{t} lost')
+            self.assertEqual(t in kept or aliases.get(t) in kept, t != 'r12', f'{t}: only the run without a day goes')
 
     def test_ban_and_time_differences_never_folded(self):
         kept = {t['trip_id'] for t in read(self.out, 'trips.txt')}
