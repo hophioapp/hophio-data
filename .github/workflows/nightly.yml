@@ -45,6 +45,7 @@ jobs:
         if: steps.fresh.outputs.skip != '1'
         env:
           TRAFIKLAB_SWEDEN3_KEY: ${{ secrets.TRAFIKLAB_SWEDEN3_KEY }}
+          DIGITRANSIT_KEY: ${{ secrets.DIGITRANSIT_KEY }}
           TRACKS_BACKUP: ${{ runner.temp }}/tracks-backup
         run: python3 -I build.py "$RUNNER_TEMP/work" prev.json
       # 10.12 (Sergei): Sweden's full file needs the Trafiklab key, which only this server has –
