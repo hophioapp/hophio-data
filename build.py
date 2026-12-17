@@ -73,6 +73,10 @@ for country,c in src.items():
         if not fn.endswith('.zip'): continue
         name=fn[:-4]; rid=slug(name if name.startswith(country+'_') else f'{country}-{name}').replace('_','-')
         dst=os.path.join(out,rid+'.zip')
+        try:
+            import stopfix; m=stopfix.fix(os.path.join(cut,fn))   # 17.12: a stop 50 km off – before any path is drawn
+            if m: print(f'{rid}: misplaced stops moved: {" ".join(m)}')
+        except Exception as e: print(f'warning: {rid}: misplaced stops not looked at ({e})')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
         # 09.12 (Sergei): the same bus in two sources (HSL U-lines and Matkahuolto) – approved
         # rules in dedup.py; the removed ids stay as aliases for live data.
