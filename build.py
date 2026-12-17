@@ -103,6 +103,10 @@ for country,c in src.items():
                 elif hops or label is None: fresh_all_ok=False   # the fresh set missed or did not fit here
                 if label is None: print(f'warning: {rid}: no track set fits – trains stay as the feed draws them')
             except Exception as e: fresh_all_ok=False; print(f'warning: {rid}: rail tracks failed ({e}) – trains stay as the feed draws them')
+        try:
+            import closed; n=closed.drop(dst)   # 17.12: stations only passed – last, the paths are drawn
+            if n: print(f'{rid}: {n} rows where nobody gets on or off dropped')
+        except Exception as e: print(f'warning: {rid}: passed stations kept ({e})')
         trips,stops,ok_today=check(dst); size=os.path.getsize(dst)
         why=None
         if trips==0 or stops==0: why='empty'
