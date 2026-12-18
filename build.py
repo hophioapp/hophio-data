@@ -23,6 +23,10 @@ def fetch(url,path,gzip=False):
     # 16.12: the error text goes into the public manifest.json – never the address, it can hold a key.
     r=subprocess.run(cmd,stderr=subprocess.DEVNULL)
     if r.returncode: raise RuntimeError(f'curl exit {r.returncode}')
+def kept_days(r):
+    """How old the last good file of a region is, in days (99 when unknown)."""
+    try: return (today-datetime.date.fromisoformat(r.get('built') or r.get('kept') or prev_generated)).days
+    except Exception: return 99
 def check(zp):
     z=zipfile.ZipFile(zp); n=lambda f: sum(1 for _ in io.TextIOWrapper(z.open(f),'utf-8'))-1
     trips,stops=n('trips.txt'),n('stops.txt')
@@ -120,6 +124,12 @@ for country,c in src.items():
         if trips==0 or stops==0: why='empty'
         elif not ok_today: why='no service today'
         elif rid in prev and size < prev[rid]['bytes']*0.5 and not (rid=='fi-trains' and start<='20261211'): why=f"size fell from {prev[rid]['bytes']} to {size}"   # 09.12: fi-trains is passenger-only, a third of the old size
+        # 18.12: Fintraffic did not answer at 07:00 (vr, matka, fiferries) and 8 Finnish regions went out
+        # without their trains and coaches (Etelä-Karjala -39 % trips) – only 5 fell below half the size.
+        # A country with a source not downloaded keeps yesterday's files (up to 3 days: a dead address
+        # must not freeze the country until its files are too old and drop out).
+        elif rid in prev and any(p.startswith(country+'/') and 'download failed' in p for p in problems) and kept_days(prev[rid]) < 3:
+            why='a source of the country was not downloaded'
         if why:
             problems.append(f'{rid}: {why} – not published'); os.remove(dst); continue
         regions.append({'id':rid,'country':country,'name':name,'bytes':size,'trips':trips,'stops':stops,'built':today.isoformat(),
