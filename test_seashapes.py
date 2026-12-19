@@ -1,3 +1,4 @@
+import math
 # seashapes.py on a model archipelago: a ferry Pier A → B → C, an OSM lane bending round an island
 # from A to C through B; another lane elsewhere. Hops follow the lane; a hop with no lane stays straight.
 import unittest, zipfile, io, csv, os, tempfile
@@ -25,6 +26,23 @@ def gtfs(path, with_d=False):
 def read(path, name):
     return list(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(path).open(name), 'utf-8')))
 
+def near(p, line):
+    """The line passes p: its corners are rounded, so within 80 m (19.12)."""
+    return any(S.dist(p, q) < 80 for q in line)
+
+class Corners(unittest.TestCase):
+    def test_a_ship_turns_in_a_curve_but_not_at_a_pier(self):
+        line = [(59.32432, 18.09195), (59.31976, 18.09638), (59.31843, 18.11253), (59.31523, 18.11105)]
+        out = S.rounded(line, [line[0], line[-1]])
+        def turns(l):
+            for a, b, c in zip(l, l[1:], l[2:]):
+                k = math.cos(math.radians(b[0])); u = (b[0]-a[0], (b[1]-a[1])*k); v = (c[0]-b[0], (c[1]-b[1])*k)
+                yield math.degrees(math.acos(max(-1, min(1, (u[0]*v[0]+u[1]*v[1])/math.hypot(*u)/math.hypot(*v)))))
+        self.assertGreater(max(turns(line)), 80); self.assertLess(max(turns(out)), 30)
+        self.assertEqual((out[0], out[-1]), (line[0], line[-1]))
+        self.assertEqual(S.rounded(line, line), line, 'a pier on the corner: nothing cut')
+
+
 class SeaShapes(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(); self.z = os.path.join(self.dir, 'r.zip')
@@ -38,7 +56,7 @@ class SeaShapes(unittest.TestCase):
         self.assertEqual(trips['t1']['shape_id'], trips['t2']['shape_id'], 'one shape per stop sequence')
         self.assertEqual(trips['bus']['shape_id'], '', 'buses untouched')
         pts = [(float(r['shape_pt_lat']), float(r['shape_pt_lon'])) for r in read(self.z, 'shapes.txt')]
-        self.assertIn((59.44, 18.34), pts, 'the bend round the island is in the line')
+        self.assertTrue(near((59.44, 18.34), pts), 'the bend round the island is in the line')
         self.assertGreater(len(pts), 6)
 
     def test_trip_with_a_hop_off_the_lanes_gets_no_made_up_shape(self):
@@ -120,7 +138,7 @@ class EveryHopByItself(unittest.TestCase):
 
     def test_one_hop_without_a_lane_does_not_spoil_the_others(self):
         z = self.put([]); S.rewrite(z, S.Lanes([LANE]))
-        self.assertIn((59.44, 18.34), self.line(z, 't3'), 'A → C on the lane, though C → D has none')
+        self.assertTrue(near((59.44, 18.34), self.line(z, 't3')), 'A → C on the lane, though C → D has none')
         self.assertEqual(self.line(z, 't3')[-1], D)
 
     def test_a_hop_takes_the_way_another_run_draws(self):
@@ -131,7 +149,7 @@ class EveryHopByItself(unittest.TestCase):
         with zipfile.ZipFile(z, 'w') as w:
             for n, t in files.items(): w.writestr(n, t)
         S.rewrite(z, S.Lanes([]))
-        self.assertIn((59.55, 18.6), self.line(z, 't3'))
+        self.assertTrue(near((59.55, 18.6), self.line(z, 't3')))
 
     def test_lanes_that_cross_without_a_shared_point(self):
         one = [A, (59.43, 18.34), (59.44, 18.36)]; two = [(59.4415, 18.3615), (59.43, 18.40), C]

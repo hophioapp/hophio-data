@@ -145,6 +145,33 @@ class Lanes:
         line.reverse()
         return line if len(line) > 1 else None
 
+ROUND = 150.0  # m: how far before and after a corner a ship begins and ends its turn
+
+def rounded(line, piers):
+    """19.12 (Sergei, line 80 at Saltsjöqvarn: straight, then a right angle): OSM draws a lane with
+    few points and a ship does not turn on the spot. Corners at sea become short curves (at most about
+    50 m inside the corner); at a pier the line stays as it is."""
+    out = []
+    for i, p in enumerate(line):
+        if 0 < i < len(line) - 1:
+            a, b = line[i - 1], line[i + 1]
+            la, lb = dist(a, p), dist(p, b)
+            if la > 40 and lb > 40 and all(dist(p, s) > 60 for s in piers):
+                k = math.cos(math.radians(p[0]))
+                u = ((p[0] - a[0]) * 111320, (p[1] - a[1]) * 111320 * k)
+                v = ((b[0] - p[0]) * 111320, (b[1] - p[1]) * 111320 * k)
+                turn = math.degrees(math.acos(max(-1, min(1, (u[0] * v[0] + u[1] * v[1]) / (math.hypot(*u) * math.hypot(*v))))))
+                if 20 < turn < 160:
+                    fa, fb = min(ROUND, la * .45) / la, min(ROUND, lb * .45) / lb
+                    s = (p[0] + (a[0] - p[0]) * fa, p[1] + (a[1] - p[1]) * fa)
+                    e = (p[0] + (b[0] - p[0]) * fb, p[1] + (b[1] - p[1]) * fb)
+                    for n in range(7):
+                        t = n / 6
+                        out.append(tuple((1 - t) ** 2 * s[c] + 2 * t * (1 - t) * p[c] + t * t * e[c] for c in (0, 1)))
+                    continue
+        out.append(p)
+    return out
+
 def rewrite(zpath, lanes):
     z = zipfile.ZipFile(zpath)
     names = z.namelist()
@@ -209,7 +236,7 @@ def rewrite(zpath, lanes):
                 line.append(b)
             sid = 'sea_' + hashlib.sha1('|'.join(ids).encode()).hexdigest()[:12]
             shape_of[ids] = (sid, all_on_lanes, some and len(pts), any_way)
-            shapes[sid] = line; shapes[sid + 'w'] = bare
+            shapes[sid] = rounded(line, pts); shapes[sid + 'w'] = rounded(bare, pts)
         sid, full, piers, any_way = shape_of[ids]
         plain = piers and shape.get(t) and points.get(shape[t], 0) <= piers
         # An operator's real shape is replaced only by a line on the lanes end to end. 17.12 (Sergei:

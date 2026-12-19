@@ -114,6 +114,29 @@ class Tracks:
         if length > limit: return None
         return line
 
+GAP = 3000.0      # m: two points of an operator's line this far apart may be a missing piece (19.12)
+
+def bridged(line, tracks, known):
+    """19.12: a drawn line with a piece left out (Öresundståg Falkenberg – Halmstad, 35 km straight; 13 % of
+    Sweden's trains): that piece takes the tracks, the rest stays the operator's. None: nothing to add –
+    no such piece, no way along the tracks, or the track really is straight there."""
+    out, added = [line[0]], False
+    for a, b in zip(line, line[1:]):
+        if dist(a, b) > GAP:
+            if (a, b) not in known:
+                part = tracks.hop(a, b)
+                known[(a, b)] = part if part and any(off(p, a, b) > 60 for p in part) else None
+            if known[(a, b)]: out += known[(a, b)]; added = True
+        out.append(b)
+    return thin(out) if added else None
+
+def off(p, a, b):
+    """Metres from p to the straight line a–b."""
+    k = math.cos(math.radians(p[0]))
+    ax, ay, bx, by = (a[1] - p[1]) * 111320 * k, (a[0] - p[0]) * 111320, (b[1] - p[1]) * 111320 * k, (b[0] - p[0]) * 111320
+    d = math.hypot(bx - ax, by - ay)
+    return abs(ax * by - ay * bx) / d if d else math.hypot(ax, ay)
+
 def rewrite(zpath, tracks):
     z = zipfile.ZipFile(zpath)
     names = z.namelist()
@@ -131,8 +154,20 @@ def rewrite(zpath, tracks):
     if 'shapes.txt' in names:
         for r in read('shapes.txt'): npts[r['shape_id']] = npts.get(r['shape_id'], 0) + 1
     shape_id = {t['trip_id']: (t.get('shape_id') or '').strip() for t in trips if t['trip_id'] in todo}
+    drawn = {shape_id[t] for t in todo if t in seq and npts.get(shape_id[t], 0) > len(seq[t]) + 2}
     todo = {t for t in todo if t in seq and npts.get(shape_id[t], 0) <= len(seq[t]) + 2}
-    if not todo:
+    # Lines the operator drew, with a piece missing: only that piece.
+    filled = {}
+    if drawn:
+        pts_of = {}
+        for r in read('shapes.txt'):
+            if r['shape_id'] in drawn: pts_of.setdefault(r['shape_id'], []).append((int(float(r['shape_pt_sequence'])), (float(r['shape_pt_lat']), float(r['shape_pt_lon']))))
+        known = {}
+        for sid, p in pts_of.items():
+            line = bridged([q for _, q in sorted(p)], tracks, known)
+            if line: filled[sid] = ('railg_' + hashlib.sha1(sid.encode()).hexdigest()[:12], line)
+        if filled: print(f'{os.path.basename(zpath)}: {len(filled)} drawn train lines had a piece missing – on the tracks now')
+    if not todo and not filled:
         return 0, 0, 0
     stops = {s['stop_id']: (float(s['stop_lat']), float(s['stop_lon'])) for s in read('stops.txt') if s.get('stop_lat')}
     hops, shapes, shape_of = {}, {}, {}
@@ -156,7 +191,9 @@ def rewrite(zpath, tracks):
     for t in trips:
         v = shape_of.get(t['trip_id'])
         if isinstance(v, str): t['shape_id'] = v; used.add(v)
+        elif t['route_id'] in rail and (t.get('shape_id') or '').strip() in filled: t['shape_id'] = filled[t['shape_id'].strip()][0]
     shapes = {k: v for k, v in shapes.items() if k in used}
+    shapes.update(filled.values())
     tmp = zpath + '.tmp'
     with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as out:
         for n in names:

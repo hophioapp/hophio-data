@@ -49,6 +49,18 @@ class RailShapes(unittest.TestCase):
         self.assertTrue(any(abs(lon - 17.02) < 1e-6 for _, lon in pts), 'bends east with the track')
         self.assertFalse(any(lon > 17.05 for _, lon in pts), 'does not go down the spur')
 
+    def test_a_missing_piece_takes_the_track_and_the_rest_stays(self):
+        # 19.12 (Öresundståg Falkenberg – Halmstad): drawn from A to B, then one stroke to C.
+        drawn = [(60 + i / 200, 17.003) for i in range(10)] + [B, C]
+        line = R.bridged(drawn, self.tracks, {})
+        self.assertTrue(all(p in line for p in (drawn[0], B, C)))
+        self.assertTrue(any(p[0] > 60.05 and abs(p[1] - 17.02) < 1e-6 for p in line), 'B → C bends with the track')
+        self.assertFalse(any(p[0] < 60.04 and p[1] > 17.01 for p in line), 'A → B stays as the operator drew it')
+        self.assertIsNone(R.bridged([(60 + i / 200, 17.0) for i in range(21)], self.tracks, {}), 'nothing missing')
+        self.assertIsNone(R.bridged([C, (60.101, 17.0), D], self.tracks, {}), 'no track there: stays')
+        straight = R.Tracks({'nodes': {'1': A, '2': (60.02, 17.0), '3': B}, 'ways': [[1, 2, 3]]})
+        self.assertIsNone(R.bridged([A, B], straight, {}), 'the track is straight there')
+
     def test_long_detour_stays_straight(self):
         # Only the spur and a far loop join A and C: far longer than the straight line → no way.
         t = R.Tracks({'nodes': {'1': A, '2': (60.05, 17.6), '3': C}, 'ways': [[1, 2, 3]]})
