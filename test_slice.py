@@ -1,7 +1,7 @@
 # slice.py drops stops with a wrong point (02.12 stop audit: Väse station at lat 5.96,
 # Prästgatan at lon -0.62): they leave stops.txt and stop_times.txt, the trips they were on stay
 # with the rest of their stops, and a trip left with one stop is dropped. Self-contained.
-import unittest, zipfile, csv, os, subprocess, sys, tempfile, json
+import io, unittest, zipfile, csv, os, subprocess, sys, tempfile, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -37,6 +37,49 @@ class SliceBadStops(unittest.TestCase):
             self.assertEqual([(r['trip_id'], r['stop_id']) for r in rows('stop_times.txt')],
                              [('sweden3:T1', 'sweden3:A'), ('sweden3:T1', 'sweden3:B')])
             self.assertEqual([r['trip_id'] for r in rows('trips.txt')], ['sweden3:T1'])
+
+    def test_a_pier_in_the_sea_belongs_to_the_nearest_shore(self):
+        # 19.12 (Nordland: 581 ferry runs lay in Trøndelag's file): a stop outside every border went to the
+        # region whose middle was nearer, and for a region of many islands the middle was its last one's.
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'entur.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Oslo\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,171,1004\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nR1,S,T1\n')
+                z.writestr('calendar_dates.txt', 'service_id,date,exception_type\nS,20261215,1\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nP,Herøy,65.97,11.95\nQ,Søvik,65.93,11.97\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,P,1\nT1,08:30:00,08:30:00,Q,2\n')
+            box = lambda a, b, c, e: [[[a, b], [c, b], [c, e], [a, e], [a, b]]]
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [
+                {'properties': {'n': 'Nordland'}, 'geometry': {'type': 'MultiPolygon', 'coordinates': [box(12, 65, 18, 69), box(15, 69, 15.1, 69.1)]}},
+                {'properties': {'n': 'Trondelag'}, 'geometry': {'type': 'MultiPolygon', 'coordinates': [box(9, 62.5, 13, 64.9), box(11, 64.95, 11.1, 65)]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'no', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            self.assertTrue(os.path.exists(os.path.join(out, 'Nordland.zip')), os.listdir(out))
+
+    def test_a_run_of_oslo_and_akershus_is_in_the_file_both_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'entur.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Oslo\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nR1,A,140,704\nR2,A,31,704\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nR1,S,BOTH\nR2,S,OWN\n')
+                z.writestr('calendar_dates.txt', 'service_id,date,exception_type\nS,20261215,1\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nP,P,59.9,10.7\nQ,Q,59.9,10.72\nB,B,59.9,10.5\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n' + ''.join(
+                    f'{t},08:0{i}:00,08:0{i}:00,{s},{i}\n' for t, q in (('BOTH', 'PQB'), ('OWN', 'PQ')) for i, s in enumerate(q)))
+            box = lambda a, b, c, e: [[[a, b], [c, b], [c, e], [a, e], [a, b]]]
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': n}, 'geometry': {'type': 'Polygon', 'coordinates': b}}
+                                    for n, b in (('Oslo', box(10.6, 59.8, 10.9, 60)), ('Akershus', box(10.2, 59.8, 10.6, 60)))]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'no', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            trips = lambda b: [r['trip_id'] for r in csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(os.path.join(out, b + '.zip')).open('trips.txt')))]
+            self.assertEqual(trips('no_shared'), ['entur:BOTH']); self.assertEqual(trips('Oslo'), ['entur:OWN'])
 
     def test_long_sailing_split(self):
         # 16.12: Bergen – Kirkenes, four days in one run. Every call must be there on its own day.

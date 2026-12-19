@@ -116,6 +116,12 @@ for country,c in src.items():
                 if label is None: print(f'warning: {rid}: no track set fits – trains stay as the feed draws them')
             except Exception as e: fresh_all_ok=False; print(f'warning: {rid}: rail tracks failed ({e}) – trains stay as the feed draws them')
         try:
+            # 19.12: bus runs the source leaves without a road (Nordland: 7 %) – from the runs that have it,
+            # in Norway also from Entur's planner. Nobody answers: the line stays as the source gives it.
+            import roadshapes; n,g,a=roadshapes.fill(dst, roadshapes.ask_entur if country=='no' else None)
+            if n: print(f'{rid}: {g} of {n} bus runs without a road drawn ({a} hops from the planner)')
+        except Exception as e: print(f'warning: {rid}: missing roads not filled ({e})')
+        try:
             import closed; n=closed.drop(dst)   # 17.12: stations only passed – last, the paths are drawn
             if n: print(f'{rid}: {n} rows where nobody gets on or off dropped')
         except Exception as e: print(f'warning: {rid}: passed stations kept ({e})')

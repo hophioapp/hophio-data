@@ -3,7 +3,7 @@
 # A stop goes to the region its point is in; a trip to the region of most of its stops; trips over 3+ regions
 # and coaches (200-204) go to <country>_intercity; rail to <country>_trains (HSL commuter rail stays in Uusimaa;
 # VR's copy of it inside Uusimaa is dropped). Only services active in the window are kept; shapes are kept, simplified (~3 m, 1.2: lines drawn along the street, not stop to stop); air is dropped.
-import sys,zipfile,csv,io,json,os,collections,datetime,time
+import sys,zipfile,csv,io,json,os,collections,datetime,time,math
 country,geo,key,out=sys.argv[1:5]; feeds=sys.argv[5:]
 T0=time.time()
 START=datetime.datetime.strptime(os.environ.get('START','20261129'),'%Y%m%d').date()
@@ -15,6 +15,10 @@ polys=[]
 # copies. First: Flybussen's airport lines (Oslo and Akershus/Gardermoen), only in the Oslo file
 # before, so Akershus's live buses named lines it did not have. (route_short_name, route_id part)
 SHARED_LINES={'no':{('FB1','NBU:Line'),('FB3','NBU:Line'),('FB5','NBU:Line')}}
+# 19.12 (Tools/region_audit.py): Oslo and Akershus are one network (Ruter). 6,500 runs cross the border, and
+# each lay in one of the two files: with one area picked, 2.8 % (Oslo) and 4.6 % (Akershus) of the departures
+# at its own stops were missing. Every run that calls in both goes to the shared file both areas load.
+SHARED_PAIRS={'no':[{'Oslo','Akershus'}]}
 def ferry_lead(agency_name, route_type):
     """Check-in lead of a big ship (ferries.py / ferries_nordic.py use the same): foot passengers'
     check-in closes before sailing. Small road and archipelago ferries: none."""
@@ -37,7 +41,6 @@ def inring(x,y,r):
         if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi+1e-15)+xi: c=not c
         j=i
     return c
-cent={n:((b[0]+b[2])/2,(b[1]+b[3])/2) for n,b,_ in polys}
 def inside(lat,lon):
     return any(b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]) for _,b,p in polys)
 # 06.12 (ferries between EE, FI, SE, NO in 1.2): a ferry trip that leaves the country goes to
@@ -72,7 +75,19 @@ def abroad_zone(lat,lon):
 def region(lat,lon):
     for n,b,p in polys:
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
-    return min(cent,key=lambda n:(cent[n][0]-lon)**2*0.3+(cent[n][1]-lat)**2)
+    # In the sea by the generalised borders (a pier, a skerry): the region of the nearest shore. 19.12: it was
+    # the nearest CENTRE, and of each region's last little island at that – Nesna, Herøy and half of Nordland's
+    # ferries lay in Trøndelag's file, 200 km off, and nobody in Nordland saw them.
+    kx=math.cos(math.radians(lat))*111.32; ky=110.57; best=(1e18,None)
+    for n,b,p in polys:
+        ex=max(b[0]-lon,0,lon-b[2])*kx; ey=max(b[1]-lat,0,lat-b[3])*ky
+        if ex*ex+ey*ey>=best[0]: continue
+        r=p[0]
+        for i in range(len(r)-1):
+            ax,ay=(r[i][0]-lon)*kx,(r[i][1]-lat)*ky; vx,vy=(r[i+1][0]-lon)*kx-ax,(r[i+1][1]-lat)*ky-ay; L=vx*vx+vy*vy
+            f=0 if L==0 else max(0,min(1,-(ax*vx+ay*vy)/L)); d=(ax+f*vx)**2+(ay+f*vy)**2
+            if d<best[0]: best=(d,n)
+    return best[1]
 def thin(line,tol=3.0):
     # Douglas–Peucker in metres (flat projection; fine at street scale).
     if len(line)<3: return line
@@ -284,6 +299,7 @@ for fp in feeds:
         elif shared_line(routes[trips[t]['route_id']]): b=f'{country}_shared'
         elif rt in COACH or len(c)>=3: b=f'{country}_intercity'
         elif t in sail_times: b=f'{country}_intercity'   # the parts of one sailing stay together
+        elif set(c) in SHARED_PAIRS.get(country,()): b=f'{country}_shared'
         else: b=c.most_common(1)[0][0]
         tb[t]=b; stat['trips_'+b]+=1
     useds=collections.defaultdict(set); used=collections.defaultdict(set); usedr=collections.defaultdict(set); useshape=collections.defaultdict(set)

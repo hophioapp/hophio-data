@@ -102,5 +102,41 @@ class Norway(unittest.TestCase):
         t3 = next(t for t in read(z, 'trips.txt') if t['trip_id'] == 't3')
         self.assertTrue(t3['shape_id'].startswith('sea_'))
 
+class EveryHopByItself(unittest.TestCase):
+    """17.12 (owner, B320 Nuvsvåg – Bergsfjord: straight over the mountains)."""
+    def put(self, trips, shapes=''):
+        d = tempfile.mkdtemp(); z = os.path.join(d, 'r.zip'); gtfs(z, with_d=True)
+        zz = zipfile.ZipFile(z); files = {n: zz.read(n).decode() for n in zz.namelist()}; zz.close()
+        files['stop_times.txt'] = files['stop_times.txt'].replace('t3,10:00:00,10:00:00,C,1', 't3,09:50:00,09:50:00,A,0\nt3,10:00:00,10:00:00,C,1')
+        for a, b in trips: files['trips.txt'] = files['trips.txt'].replace(a, b)
+        if shapes: files['shapes.txt'] = 'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n' + shapes
+        with zipfile.ZipFile(z, 'w') as w:
+            for n, t in files.items(): w.writestr(n, t)
+        return z
+
+    def line(self, z, trip):
+        sid = next(t for t in read(z, 'trips.txt') if t['trip_id'] == trip)['shape_id']
+        return [(float(r['shape_pt_lat']), float(r['shape_pt_lon'])) for r in read(z, 'shapes.txt') if r['shape_id'] == sid]
+
+    def test_one_hop_without_a_lane_does_not_spoil_the_others(self):
+        z = self.put([]); S.rewrite(z, S.Lanes([LANE]))
+        self.assertIn((59.44, 18.34), self.line(z, 't3'), 'A → C on the lane, though C → D has none')
+        self.assertEqual(self.line(z, 't3')[-1], D)
+
+    def test_a_hop_takes_the_way_another_run_draws(self):
+        pts = [A, C, (59.5, 18.5), (59.55, 18.6), (59.58, 18.8), D]
+        z = self.put([('F,S,t2,', 'F,S,t2,op')], ''.join(f'op,{a},{b},{i}\n' for i, (a, b) in enumerate(pts)))
+        zz = zipfile.ZipFile(z); files = {n: zz.read(n).decode() for n in zz.namelist()}; zz.close()
+        files['stop_times.txt'] = files['stop_times.txt'].replace('t2,09:10:00,09:10:00,B,2\nt2,09:20:00,09:20:00,C,3', 't2,09:10:00,09:10:00,C,2\nt2,09:20:00,09:20:00,D,3')
+        with zipfile.ZipFile(z, 'w') as w:
+            for n, t in files.items(): w.writestr(n, t)
+        S.rewrite(z, S.Lanes([]))
+        self.assertIn((59.55, 18.6), self.line(z, 't3'))
+
+    def test_lanes_that_cross_without_a_shared_point(self):
+        one = [A, (59.43, 18.34), (59.44, 18.36)]; two = [(59.4415, 18.3615), (59.43, 18.40), C]
+        part = S.Lanes([one, two]).joined(A, C, loose=True)
+        self.assertIsNotNone(part); self.assertIn((59.43, 18.40), part)
+
 if __name__ == '__main__':
     unittest.main()
