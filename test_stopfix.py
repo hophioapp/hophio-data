@@ -19,4 +19,20 @@ class StopFix(unittest.TestCase):
         self.assertEqual(stopfix.fix(self.make(65.6121, 22.1149)), [])
         self.assertEqual(stopfix.fix(self.make(65.130612, 22.001116, name='Other')), [])
 
+    def test_a_stand_named_by_a_number_takes_its_terminals_name(self):
+        p = os.path.join(tempfile.mkdtemp(), 'b.zip')
+        with zipfile.ZipFile(p, 'w') as z:
+            z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\n'
+                       'S,"Klaukkala, Matkakeskus",60.38000,24.76000\nT,"Klaukkala, Matkakeskus,",60.38020,24.76000\n'
+                       'M,Matkakeskus,60.38200,24.76000\n'
+                       'A,1,60.38005,24.76000\nB,2,60.38015,24.76000\nC,3,60.38190,24.76000\n'
+                       'L,2,60.70000,24.90000\nK,Mo,60.70010,24.70000\n')
+            z.writestr('trips.txt', 'as is')
+        self.assertEqual(stopfix.name_platforms(p), [('A', 'Klaukkala, Matkakeskus', '1'), ('B', 'Klaukkala, Matkakeskus', '2'),
+                                                     ('C', 'Klaukkala, Matkakeskus', '3'), ('L', 'Pysäkki 2', '')])
+        rows = self.read(p, 'stops.txt')
+        self.assertEqual([r['stop_name'] for r in rows][3:7], ['Klaukkala, Matkakeskus'] * 3 + ['Pysäkki 2'])
+        self.assertEqual([r['platform_code'] for r in rows][3:7], ['1', '2', '3', ''])
+        self.assertEqual(zipfile.ZipFile(p).read('trips.txt'), b'as is'); self.assertEqual(stopfix.name_platforms(p), [])
+
 if __name__ == '__main__': unittest.main()

@@ -82,6 +82,9 @@ for country,c in src.items():
             if m: print(f'{rid}: misplaced stops moved: {" ".join(m)}')
         except Exception as e: print(f'warning: {rid}: misplaced stops not looked at ({e})')
         try:
+            for sid,n,pl in stopfix.name_platforms(os.path.join(cut,fn)): print(f'{rid}: stop named by a number only, now "{n}" platform "{pl}": {sid}')   # 21.12
+        except Exception as e: print(f'warning: {rid}: number-only stop names not looked at ({e})')
+        try:
             import ghosts   # 17.12: pattern runs every four hours round the clock (Skåne) – no bus comes
             for g in ghosts.drop(os.path.join(cut,fn)): print(f'{rid}: {g[1]} pattern runs dropped, calendar {g[0]}, every {g[2]:g} h, lines {" ".join(g[3])}')
         except Exception as e: print(f'warning: {rid}: pattern runs not looked for ({e})')

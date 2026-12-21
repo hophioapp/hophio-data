@@ -2,7 +2,7 @@
 Moved only while the source still has the wrong point – once it is corrected there, nothing is done here.
 Run before the paths are drawn; a point of the line's own shape on the wrong spot moves with it.
 usage: python3 -I stopfix.py region.zip"""
-import csv, io, math, os, sys, zipfile
+import csv, io, math, os, re, sys, zipfile
 
 # wrong point → right point, and how we know
 FIXES = [
@@ -47,4 +47,70 @@ def fix(path):
     return moved
 
 
-if __name__ == '__main__': print(' '.join(fix(sys.argv[1])))
+NUMBER = re.compile(r'\d{1,3}[A-Za-z]?')
+
+
+def _rewrite(path, z, changed):
+    tmp = path + '.tmp'
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as w:
+        done = set()
+        for i in z.infolist():
+            if i.filename in done: continue
+            done.add(i.filename); w.writestr(i.filename, changed.get(i.filename) or z.read(i.filename))
+    os.replace(tmp, path)
+
+
+def name_platforms(path, reach=150, together=400):
+    """21.12 (Sergei, "Да, делай"): a stop whose whole name is a number ("1", "12") – a stand at a station or bus
+    terminal that the source never named (Korsisaari 22, Ingves 12; Digitransit shows "1" too).
+    It takes the name of the nearest stop with a real name within `reach` m, and the number becomes its
+    platform_code: the app then puts it with the station's other stands and shows "1" as the platform, as for any
+    station. All numbered stands of one terminal (within `together` m of each other) take ONE name – the one most of
+    them stand next to ("Klaukkala, Matkakeskus", not also "Matkakeskus") – without a trailing comma.
+    No named stop near: "Pysäkki 1". Returns [(stop_id, new name, platform)]."""
+    z = zipfile.ZipFile(path)
+    rd = csv.DictReader(io.TextIOWrapper(z.open('stops.txt'), 'utf-8-sig')); fields, rows = list(rd.fieldnames), list(rd)
+    bare = [r for r in rows if NUMBER.fullmatch((r.get('stop_name') or '').strip()) and r.get('stop_lat')]
+    if not bare: return []
+    named = [r for r in rows if r.get('stop_lat') and (r.get('stop_name') or '').strip() and not NUMBER.fullmatch(r['stop_name'].strip())]
+    pt = lambda r: (float(r['stop_lat']), float(r['stop_lon']))
+    def dist(a, b): return math.hypot((a[0] - b[0]) * 111200, (a[1] - b[1]) * 111200 * math.cos(math.radians(a[0])))
+    near = []
+    for r in bare:
+        here = pt(r); best = None
+        for n in named:
+            p = pt(n)
+            if abs(p[0] - here[0]) > .002: continue
+            d = dist(p, here)
+            if d <= reach and (best is None or d < best[0]): best = (d, n['stop_name'].strip().rstrip(',;. ').strip())
+        near.append(best)
+    # the stands of one terminal: chained within `together` m
+    group = list(range(len(bare)))
+    def root(i):
+        while group[i] != i: group[i] = group[group[i]]; i = group[i]
+        return i
+    for i in range(len(bare)):
+        for j in range(i):
+            if dist(pt(bare[i]), pt(bare[j])) <= together: group[root(i)] = root(j)
+    votes = {}
+    for i, b in enumerate(near):
+        if b: votes.setdefault(root(i), {}).setdefault(b[1], []).append(b[0])
+    pick = {g: max(v.items(), key=lambda kv: (len(kv[1]), -min(kv[1])))[0] for g, v in votes.items()}
+    if 'platform_code' not in fields: fields.append('platform_code')
+    out = []
+    for i, r in enumerate(bare):
+        num = r['stop_name'].strip(); base = pick.get(root(i))
+        if base:
+            r['stop_name'] = base
+            if not (r.get('platform_code') or '').strip(): r['platform_code'] = num
+        else:
+            r['stop_name'] = f'Pysäkki {num}'
+        out.append((r['stop_id'], r['stop_name'], r.get('platform_code') or ''))
+    b = io.StringIO(); w = csv.DictWriter(b, fields, extrasaction='ignore'); w.writeheader(); w.writerows(rows)
+    _rewrite(path, z, {'stops.txt': b.getvalue()})
+    return out
+
+
+if __name__ == '__main__':
+    print(' '.join(fix(sys.argv[1])))
+    for sid, n, p in name_platforms(sys.argv[1]): print(f'{sid}: {n} · {p}')
