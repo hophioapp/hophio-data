@@ -164,6 +164,12 @@ try:
     import ferries_nordic
     dst=os.path.join(out,'ferry-nordic.zip')
     n=ferries_nordic.build(dst, today=today, previous=(prev.get('ferry-nordic') or {}).get('trips'))
+    # 20.12: these ships had no shape and were drawn straight over the islands (Långnäs – Naantali).
+    try:
+        lanes=os.path.join(work,'nordic-lanes.json')
+        subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),'--fetch','58.7,10.0,63.9,22.3',lanes],check=True,timeout=1500)
+        subprocess.run([sys.executable,'-I',os.path.join(HERE,'seashapes.py'),dst,lanes],check=True,timeout=900)
+    except Exception as e: print(f'warning: ferry-nordic: sea lanes failed ({e}) – ferries stay straight')
     regions.append({'id':'ferry-nordic','country':'se','name':'Ferries Sweden – Finland','bytes':os.path.getsize(dst),
                     'trips':n,'stops':len(ferries_nordic.PIERS),'sha256':hashlib.sha256(open(dst,'rb').read()).hexdigest(),
                     'attribution':'Wasaline, Eckerö Linjen, Finnlines (operators’ timetables)'})
