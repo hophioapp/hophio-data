@@ -91,12 +91,12 @@ for country,c in src.items():
         if country=='fi':
             try:
                 import traindays   # 22.12: a train ordered for one day stands in the file every such weekday
-                for n,l,d in traindays.drop(os.path.join(cut,fn)): print(f'{rid}: train {n} ({l}) does not run on {len(d)} days, taken out: {" ".join(x.strftime("%d.%m") for x in d)}')
+                for n,l,off in traindays.drop(os.path.join(cut,fn)): print(f'{rid}: train {n} ({l}) does not run on {len(off)} days, taken out: {" ".join(x.strftime("%d.%m") for x in off)}')
             except Exception as e: print(f'warning: {rid}: train days not looked at ({e})')
             try:
                 import restdays   # 22.12: Härmän Liikenne's file knows no public holidays (Seinäjoki, 290 runs on Christmas Day)
-                for d,n in restdays.drop(os.path.join(cut,fn)): print(f'{rid}: harma: no buses on {d:%d.%m}, a public holiday: {n} runs taken out')
-                for d,w,n in restdays.epiphany(os.path.join(cut,fn)): print(f'{rid}: matka: {w}: weekday buses do not run on {d:%d.%m}: {n} runs taken out')
+                for day,n in restdays.drop(os.path.join(cut,fn)): print(f'{rid}: harma: no buses on {day:%d.%m}, a public holiday: {n} runs taken out')
+                for day,w,n in restdays.epiphany(os.path.join(cut,fn)): print(f'{rid}: matka: {w}: weekday buses do not run on {day:%d.%m}: {n} runs taken out')
             except Exception as e: print(f'warning: {rid}: public holidays not looked at ({e})')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
         # 09.12 (Sergei): the same bus in two sources (HSL U-lines and Matkahuolto) – approved
