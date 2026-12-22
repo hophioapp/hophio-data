@@ -96,6 +96,7 @@ for country,c in src.items():
             try:
                 import restdays   # 22.12: Härmän Liikenne's file knows no public holidays (Seinäjoki, 290 runs on Christmas Day)
                 for d,n in restdays.drop(os.path.join(cut,fn)): print(f'{rid}: harma: no buses on {d:%d.%m}, a public holiday: {n} runs taken out')
+                for d,w,n in restdays.epiphany(os.path.join(cut,fn)): print(f'{rid}: matka: {w}: weekday buses do not run on {d:%d.%m}: {n} runs taken out')
             except Exception as e: print(f'warning: {rid}: public holidays not looked at ({e})')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
         # 09.12 (Sergei): the same bus in two sources (HSL U-lines and Matkahuolto) – approved

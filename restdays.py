@@ -45,5 +45,46 @@ def drop(path, start=None, days=90):
     z.close(); os.replace(tmp, path); return out
 
 
+WEEKDAY_SOURCE = 'matka:'
+OWN_DAYS = ('onnibus',)      # a coach company that names every day itself and runs on public holidays too
+
+
+def epiphany(path, start=None, days=60):
+    """22.12: Matkahuolto's file takes the weekday buses off on Christmas and New Year's Day and leaves them on 6 January, a public
+    holiday (about 600 runs of some 20 operators). Three operators' own notices for 6.1.2027 – Soisalon: no buses; Savonlinja and
+    Kuopio: the Sunday timetable. A run is a weekday run when it goes on that weekday in an ordinary week near and on no Sunday
+    near: read from the weeks after, for the build cuts the days gone by (Christmas is no longer in the file on 2 January).
+    [(day, operator, runs taken out)]"""
+    z = zipfile.ZipFile(path); start = start or datetime.date.today()
+    if not {'calendar_dates.txt', 'trips.txt', 'routes.txt', 'agency.txt'} <= set(z.namelist()): return []
+    day = next(q for q in (datetime.date(y, 1, 6) for y in (start.year, start.year + 1)) if q >= start)
+    if day >= start + datetime.timedelta(days) or day.weekday() > 4: return []
+    read = lambda n: csv.DictReader(io.TextIOWrapper(z.open(n), 'utf-8-sig')) if n in z.namelist() else []
+    cal = {c['service_id']: c for c in read('calendar.txt') if c['service_id'].startswith(WEEKDAY_SOURCE)}
+    rd = read('calendar_dates.txt'); rows = list(rd); marked = {(e['service_id'], e['date']): e['exception_type'] for e in rows}
+
+    def on(s, d):
+        k = d.strftime('%Y%m%d'); m = marked.get((s, k)); c = cal.get(s)
+        return m == '1' or (m is None and c is not None and c[WEEK[d.weekday()]] == '1' and c['start_date'] <= k <= c['end_date'])
+    who = {a['agency_id']: a['agency_name'] for a in read('agency.txt')}
+    who = {r['route_id']: who.get(r['agency_id'], '') for r in read('routes.txt')}; runs = {}
+    for t in read('trips.txt'):
+        if t['service_id'].startswith(WEEKDAY_SOURCE): runs.setdefault(t['service_id'], []).append(who.get(t['route_id'], ''))
+    k = day.strftime('%Y%m%d'); week = datetime.timedelta(7); sunday = day + datetime.timedelta(6 - day.weekday()); gone = set(); out = {}
+    for s, ops in runs.items():
+        if any(o in w.lower() for w in ops for o in OWN_DAYS) or not on(s, day): continue
+        if not (on(s, day + week) or on(s, day + 2 * week)) or on(s, sunday) or on(s, sunday + week): continue
+        gone.add(s)
+        for w in ops: out[w] = out.get(w, 0) + 1
+    if not gone: return []
+    rows = [e for e in rows if not (e['service_id'] in gone and e['date'] == k)]
+    rows += [{**dict.fromkeys(rd.fieldnames), 'service_id': s, 'date': k, 'exception_type': '2'} for s in sorted(gone) if s in cal]
+    b = io.StringIO(); w = csv.DictWriter(b, rd.fieldnames, extrasaction='ignore', lineterminator='\n'); w.writeheader(); w.writerows(rows); tmp = path + '.tmp'
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as o:
+        for n in z.namelist(): o.writestr(n, b.getvalue() if n == 'calendar_dates.txt' else z.read(n))
+    z.close(); os.replace(tmp, path); return [(day, w, n) for w, n in sorted(out.items(), key=lambda x: -x[1])]
+
+
 if __name__ == '__main__':
     for d, n in drop(sys.argv[1]): print(f'{SOURCE} no buses on {d:%d.%m.%Y}: {n} runs taken out')
+    for d, w, n in epiphany(sys.argv[1]): print(f'{WEEKDAY_SOURCE} {w}: weekday buses do not run on {d:%d.%m.%Y}: {n} runs taken out')
