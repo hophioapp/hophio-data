@@ -88,6 +88,11 @@ for country,c in src.items():
             import ghosts   # 17.12: pattern runs every four hours round the clock (Skåne) – no bus comes
             for g in ghosts.drop(os.path.join(cut,fn)): print(f'{rid}: {g[1]} pattern runs dropped, calendar {g[0]}, every {g[2]:g} h, lines {" ".join(g[3])}')
         except Exception as e: print(f'warning: {rid}: pattern runs not looked for ({e})')
+        if country=='fi':
+            try:
+                import traindays   # 22.12: a train ordered for one day stands in the file every such weekday
+                for n,l,d in traindays.drop(os.path.join(cut,fn)): print(f'{rid}: train {n} ({l}) does not run on {len(d)} days, taken out: {" ".join(x.strftime("%d.%m") for x in d)}')
+            except Exception as e: print(f'warning: {rid}: train days not looked at ({e})')
         subprocess.run([sys.executable,'-I',os.path.join(HERE,'fold.py'),os.path.join(cut,fn),dst],check=True)
         # 09.12 (Sergei): the same bus in two sources (HSL U-lines and Matkahuolto) – approved
         # rules in dedup.py; the removed ids stay as aliases for live data.
