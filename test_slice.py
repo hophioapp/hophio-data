@@ -260,6 +260,34 @@ class SliceLoopShape(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
+class SliceHaparanda(unittest.TestCase):
+    # 22.12: VR's Haparanda on Sweden's clock – that station alone; a bus terminal of the same town keeps its own.
+    def test_only_haparanda_station(self):
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'vr.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\n10,VR,https://x,Europe/Helsinki\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\nIC,10,IC 408,102\nB,10,70,3\n')
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\nIC,S,T1\nB,S,T2\n')
+                z.writestr('calendar.txt', 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n'
+                                           'S,1,1,1,1,1,1,1,20261201,20261231\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\n'
+                                        'HPA,Haaparanta,65.8282,24.1302,1,,\nHPA_21,Haaparanta,65.8283,24.1299,0,HPA,21\n'
+                                        'TOR_1,Tornio,65.8500,24.1800,0,,1\nKEM_1,Kemi,65.7365,24.5750,0,,1\n'
+                                        'MKH,TornioHaparanda Matkakeskus,65.8430,24.1380,0,,\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+                           'T1,21:45:00,21:45:00,HPA_21,0\nT1,21:52:00,21:52:00,TOR_1,1\nT1,22:20:00,22:20:00,KEM_1,2\n'
+                           'T2,10:00:00,10:00:00,MKH,0\nT2,10:30:00,10:30:00,KEM_1,1\n')
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Lappi'}, 'geometry': {'type': 'Polygon',
+                       'coordinates': [[[24.14, 65.6], [30, 65.6], [30, 70], [24.14, 70], [24.14, 65.6]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'fi', geo, 'n', out, fz],
+                           check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            rows = lambda b: {r['stop_id'].split(':')[1]: r.get('stop_timezone') for r in csv.DictReader(open(os.path.join(out, b, 'stops.txt'), encoding='utf-8'))}
+            self.assertEqual(rows('fi_trains'), {'HPA': 'Europe/Stockholm', 'HPA_21': 'Europe/Stockholm', 'TOR_1': '', 'KEM_1': ''})
+            self.assertFalse(any(rows('Lappi').values()))   # the buses' file has no such column at all
+
 class SliceFerriesAbroad(unittest.TestCase):
     # 06.12: ferries leaving Finland → fi_ferries (every coastal region of the four countries
     # loads it); Tallinn – Helsinki dropped (ferry-tallinn-helsinki has it); Turku – Nauvo stays.

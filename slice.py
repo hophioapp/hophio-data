@@ -72,6 +72,9 @@ def abroad_zone(lat,lon):
     if 57.5<=lat<=59.7 and 23.4<=lon<=28.3 or 57.5<=lat<=59.15 and 21.6<=lon<=23.4: return 'Europe/Tallinn'
     if 55.0<=lat<=69.1 and 10.9<=lon<=19.4 or lat>=63.4 and lon<=20.9 or lat>=65.0 and lon<=24.16: return 'Europe/Stockholm'
     return ''
+# 22.12: VR's Haparanda is in Sweden, its times come on Finland's clock: IC 408 at 21:45, on VR's own
+# page 20:45. The station (HPA) and its platforms (HPA_21) show the clock of the town.
+OWN_ZONE={('fi_trains','HPA'):'Europe/Stockholm'}
 def region(lat,lon):
     for n,b,p in polys:
         if b[0]<=lon<=b[2] and b[1]<=lat<=b[3] and inring(lon,lat,p[0]) and not any(inring(lon,lat,h) for h in p[1:]): return n
@@ -347,6 +350,8 @@ for fp in feeds:
                 # Fintraffic writes Europe/Helsinki even for Stockholm: abroad, where it is wins.
                 z=abroad_zone(*where(stops[sid])) if sin.get(sid) is False else ''
                 if z: r['stop_timezone']=z
+            elif b in {k for k,_ in OWN_ZONE}:
+                cols=cols+['stop_timezone']; r['stop_timezone']=OWN_ZONE.get((b,sid.split('_')[0]),'')
             W(b,'stops.txt',cols).writerow(r)
         ags=set()
         folded={v[0]:(k,v[1]) for k,v in fold.items()}
