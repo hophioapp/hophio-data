@@ -1,0 +1,44 @@
+name: go back to a good copy
+# 23.12: undoes a bad night. Puts the files of one kept release (keep.yml: data-YYYY-MM-DD) back on "latest", where the
+# app reads them. Started by hand only. The next nightly build writes over it: when the source is still broken, first
+# switch "nightly timetables" off (Actions → nightly timetables → … → Disable workflow), and on again afterwards.
+on:
+  workflow_dispatch:
+    inputs:
+      copy:
+        description: "The kept release, e.g. data-2026-12-23"
+        required: true
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Copy it back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COPY: ${{ inputs.copy }}
+        run: |
+          set -euo pipefail
+          [[ "$COPY" =~ ^data-20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]] || { echo "not a kept release: $COPY"; exit 1; }
+          mkdir copy && gh release download "$COPY" --dir copy
+          cat > check.py <<'PY'
+          import datetime, hashlib, json, os, sys
+          d = sys.argv[1]; m = json.load(open(os.path.join(d, 'manifest.json')))
+          age = (datetime.datetime.utcnow() - datetime.datetime.strptime(m['generated'], '%Y-%m-%dT%H:%M:%SZ')).days
+          assert age <= 30, f'{age} days old – its timetables end too soon'
+          bad = [r['id'] for r in m['regions'] if not os.path.exists(f"{d}/{r['id']}.zip") or hashlib.sha256(open(f"{d}/{r['id']}.zip", 'rb').read()).hexdigest() != r['sha256']]
+          assert m['regions'] and not bad, f'missing or different: {bad}'
+          print(len(m['regions']), 'regions, every checksum right, built', m['generated'])
+          PY
+          python3 -I check.py copy
+          gh release upload latest copy/*.zip --clobber
+          gh release upload latest copy/manifest.json --clobber
+          mkdir after && gh release download latest --dir after --pattern '*.zip' --pattern manifest.json
+          python3 -I check.py after
+          cmp copy/manifest.json after/manifest.json

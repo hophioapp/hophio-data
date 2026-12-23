@@ -1,0 +1,29 @@
+name: watchman
+# 23.12 (Sergei): a sign of trouble that does not depend on the Mac. Every four hours; watch.py says what is wrong.
+# PING_URL (a secret) is one check at an outside service: a plain call says "looked, all well", /fail says "trouble".
+# No call at all for too long – GitHub itself is silent – and that service writes to the owner on its own.
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PING_URL: ${{ secrets.PING_URL }}
+        run: |
+          python3 -I test_watch.py
+          code=0; python3 -I watch.py > said.txt || code=1
+          cat said.txt
+          if [ -n "$PING_URL" ]; then
+            if [ $code = 0 ]; then curl -fsS -m 20 --retry 3 --data-binary @said.txt "$PING_URL" > /dev/null; else curl -fsS -m 20 --retry 3 --data-binary @said.txt "$PING_URL/fail" > /dev/null; fi
+          else echo "PING_URL is not set: nobody outside hears this"; fi
+          exit $code

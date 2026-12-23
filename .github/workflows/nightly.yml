@@ -67,6 +67,28 @@ jobs:
           for n in parnu parnumaa saaremaa hiiumaa laanemaa tartumaa; do curl -sSLf -o "$RUNNER_TEMP/ee/$n.zip" "https://eu-gtfs.remix.com/$n.zip"; done
           curl -sSLf -o prev-operator.json https://github.com/${{ github.repository }}/releases/download/latest/operator-check.json || echo '{}' > prev-operator.json
           python3 -I operator_check.py "$RUNNER_TEMP/operator-check.json" "$RUNNER_TEMP"/ee/*.zip --days 14 --previous prev-operator.json
+      # 23.12 (Sergei + GPT): what vanished since the files people have now – carriers, lines, regions, on the same dates.
+      # Report only for the first weeks (guard.json on the release); it stops nothing yet.
+      - name: Guard against an incomplete file (report only)
+        if: steps.fresh.outputs.skip != '1'
+        continue-on-error: true
+        run: |
+          python3 -I test_guard.py
+          mkdir -p "$RUNNER_TEMP/before" && cp prev.json "$RUNNER_TEMP/before/manifest.json"
+          python3 -I -c "import json;print('\n'.join(r['id'] for r in json.load(open('prev.json')).get('regions',[])))" | xargs -P 8 -I{} curl -sSLf --retry 2 -o "$RUNNER_TEMP/before/{}.zip" "https://github.com/${{ github.repository }}/releases/download/latest/{}.zip" || echo 'some regions did not come: guard.py names them'
+          python3 -I guard.py "$RUNNER_TEMP/work/out" "$RUNNER_TEMP/before" "$RUNNER_TEMP/guard.json" || true
+      # 23.12: once a week the files people have now (a day in use) are kept as a release of their own – what restore.yml
+      # goes back to. Nothing is ever deleted here; an existing copy is never replaced.
+      - name: Keep a weekly copy
+        if: steps.fresh.outputs.skip != '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release list --limit 200 --json tagName --jq '[.[].tagName | select(test("^data-20[0-9-]{8}$"))] | max // "data-2000-01-01"')
+          python3 -I keep.py "$RUNNER_TEMP/before" "$last" > tag.txt; cat tag.txt
+          tag=$(command grep -E '^data-20' tag.txt || true)
+          [ -z "$tag" ] || gh release create "$tag" "$RUNNER_TEMP"/before/*.zip "$RUNNER_TEMP/before/manifest.json" --prerelease --latest=false --title "Timetables of ${tag#data-}" --notes "Weekly copy to go back to. Not replaced by the nightly build."
       - name: Publish to the "latest" release
         if: steps.fresh.outputs.skip != '1'
         env:
@@ -84,6 +106,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test -f "$RUNNER_TEMP/coverage-se.json" && gh release upload latest "$RUNNER_TEMP/coverage-se.json" --clobber
+      - name: Publish the guard's report
+        if: steps.fresh.outputs.skip != '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test -f "$RUNNER_TEMP/guard.json" && gh release upload latest "$RUNNER_TEMP/guard.json" --clobber
       - name: Publish the operator check
         if: steps.fresh.outputs.skip != '1'
         continue-on-error: true
