@@ -150,6 +150,18 @@ def parts(calls):
         late=[j for j in fits if calls[j][0]>=end-DAY] or fits[-1:]
         j=max(late,key=lambda j:(calls[j][1]-calls[j][0],j)); out.append((i,j,day)); i=j
     return out
+def buses_marked_taxi(z,routes):
+    # 23.12 (chat 1.3 found it): Sörmland's bus 306, 26 runs a day to the train at Läggesta, was gone from 19.12 – the source
+    # had turned the whole line into 1501 (taxi on call) for its two late runs. A run that must be ordered says so itself
+    # (pickup_type 2). A 1501 line with such runs, but with more ordinary ones, is a bus; one that marks none stays out.
+    taxi={r['trip_id']:r['route_id'] for r in R(z,'trips.txt') if routes[r['route_id']]['route_type']=='1501'}
+    if not taxi: return
+    ordered={r['trip_id'] for r in R(z,'stop_times.txt') if r['trip_id'] in taxi and r.get('pickup_type')=='2'}
+    n=collections.Counter((rid,t in ordered) for t,rid in taxi.items())
+    for rid in sorted(set(taxi.values())):
+        if 0<n[rid,True]<n[rid,False]:
+            routes[rid]['route_type']='700'; stat['taxi_line_is_a_bus']+=1
+            print(f"line {routes[rid].get('route_short_name')} is marked as a taxi on call, {n[rid,False]} of its {n[rid,False]+n[rid,True]} runs are ordinary: kept as a bus")
 def split_sailings(z,routes,cal,cd):
     """→ (trip ids replaced, new trips, {new trip: its stop_times rows}, calendar_dates rows)."""
     sail={r['trip_id']:r for r in R(z,'trips.txt') if FERRY(routes[r['route_id']]['route_type'])}
@@ -204,6 +216,7 @@ for fp in feeds:
     name=os.path.basename(fp)[:-4]; z=zipfile.ZipFile(fp); P=name+':'
     act=set(); cal=list(R(z,'calendar.txt')); cd=list(R(z,'calendar_dates.txt'))
     routes={r['route_id']:r for r in R(z,'routes.txt')}
+    buses_marked_taxi(z,routes)
     gone,sail_trips,sail_times,sail_days=split_sailings(z,routes,cal,cd); cd+=sail_days
     stat['sailings_split']+=len(gone); stat['sailing_parts']+=len(sail_trips)
     def stop_times():

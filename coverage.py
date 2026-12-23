@@ -72,6 +72,17 @@ def on_call(path, days, today=None):
     return sorted([ag.get(r.get("agency_id", ""), ""), (r.get("route_short_name") or "").strip(), (r.get("route_long_name") or "").strip(), n[r["route_id"]]]
                   for r in rows(z, "routes.txt") if n[r["route_id"]] and (r.get("route_type") or "").strip() == "1501")
 
+def on_call_plain(path, days, today=None):
+    """23.12 (Sörmland 306): lines of type 1501 with runs that nobody has to order (no pickup_type 2) – [operator, line,
+    ordinary runs, ordered runs]. slice.py keeps those with more ordinary runs than ordered ones; the rest is to be read."""
+    z = zipfile.ZipFile(path); svc = active_services(z, days, today)
+    ag = {a.get("agency_id", ""): a["agency_name"] for a in rows(z, "agency.txt")}
+    line = {r["route_id"]: (ag.get(r.get("agency_id", ""), ""), (r.get("route_short_name") or "").strip()) for r in rows(z, "routes.txt") if (r.get("route_type") or "").strip() == "1501"}
+    trip = {t["trip_id"]: line[t["route_id"]] for t in rows(z, "trips.txt") if t["route_id"] in line and t["service_id"] in svc}
+    ordered = {x["trip_id"] for x in rows(z, "stop_times.txt") if x["trip_id"] in trip and x.get("pickup_type") == "2"}
+    n = collections.Counter((l, t in ordered) for t, l in trip.items())
+    return sorted(([*l, n[l, False], n[l, True]] for l in set(trip.values()) if n[l, False]), key=lambda x: -x[2])
+
 def compare(cc, ref, app_dir):
     """ref from routes_running; app_dir holds <cc>-*.zip and ferry-*.zip as the app gets them."""
     ids, keys, ferry_ops, trips = set(), set(), set(), set()
@@ -169,6 +180,8 @@ def main():
     res = compare(cc, ref, app_dir)
     res["details"] = [d for p in refs for d in describe(p, os.path.basename(p)[:-4] + ":", ref, set(res["missing_routes"]), days)][:60]
     res["on_call"] = [x for p in refs for x in on_call(p, days)]
+    try: res["on_call_plain"] = [x for p in refs for x in on_call_plain(p, days)]
+    except Exception as e: res["on_call_plain"] = []; print(f"warning: on_call_plain: {type(e).__name__} {e}")
     res.update(at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), days=days, skipped_feeds=[])
     if res["app_files"] == 0 or res["reference"] == 0:
         sys.exit(f"coverage {cc}: nothing to compare (app files {res['app_files']}, reference lines {res['reference']})")

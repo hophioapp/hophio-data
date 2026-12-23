@@ -38,6 +38,29 @@ class SliceBadStops(unittest.TestCase):
                              [('sweden3:T1', 'sweden3:A'), ('sweden3:T1', 'sweden3:B')])
             self.assertEqual([r['trip_id'] for r in rows('trips.txt')], ['sweden3:T1'])
 
+    def test_a_bus_marked_as_a_taxi(self):
+        # 306: 3 ordinary runs, 1 ordered – a bus. 9: all ordered. 8: nothing marked, so nobody knows. 7: more ordered than not.
+        runs = {'306': '0002', '9': '22', '8': '00', '7': '0222', '1': '02'}
+        with tempfile.TemporaryDirectory() as d:
+            fz = os.path.join(d, 'sweden3.zip')
+            with zipfile.ZipFile(fz, 'w') as z:
+                z.writestr('agency.txt', 'agency_id,agency_name,agency_url,agency_timezone\nA,X,https://x,Europe/Stockholm\n')
+                z.writestr('routes.txt', 'route_id,agency_id,route_short_name,route_type\n' + ''.join(f"R{l},A,{l},{700 if l == '1' else 1501}\n" for l in runs))
+                z.writestr('trips.txt', 'route_id,service_id,trip_id\n' + ''.join(f'R{l},S,{l}-{i}\n' for l, p in runs.items() for i in range(len(p))))
+                z.writestr('calendar_dates.txt', 'service_id,date,exception_type\nS,20261215,1\n')
+                z.writestr('stops.txt', 'stop_id,stop_name,stop_lat,stop_lon\nA,Karlstad,59.38,13.50\nB,Kil,59.50,13.32\n')
+                z.writestr('stop_times.txt', 'trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n' + ''.join(
+                    f'{l}-{i},0{i + 5}:00:00,0{i + 5}:00:00,A,1,{k}\n{l}-{i},0{i + 5}:30:00,0{i + 5}:30:00,B,2,1\n' for l, p in runs.items() for i, k in enumerate(p)))
+            geo = os.path.join(d, 'r.geojson')
+            json.dump({'features': [{'properties': {'n': 'Varmland'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[11, 58], [15, 58], [15, 61], [11, 61], [11, 58]]]}}]}, open(geo, 'w'))
+            out = os.path.join(d, 'out')
+            subprocess.run([sys.executable, '-I', os.path.join(HERE, 'slice.py'), 'se', geo, 'n', out, fz], check=True, capture_output=True, env={**os.environ, 'START': '20261201', 'DAYS': '30'})
+            rows = lambda f: list(csv.DictReader(open(os.path.join(out, 'Varmland', f), encoding='utf-8')))
+            self.assertEqual(sorted((r['route_short_name'], r['route_type']) for r in rows('routes.txt')), [('1', '700'), ('306', '700')])
+            self.assertEqual(len(rows('trips.txt')), 6)
+            sys.path.insert(0, HERE); import coverage, datetime
+            self.assertEqual(sorted(coverage.on_call_plain(fz, 14, datetime.date(2026, 12, 14))), [['X', '306', 3, 1], ['X', '7', 1, 3], ['X', '8', 2, 0]])
+
     def test_a_pier_in_the_sea_belongs_to_the_nearest_shore(self):
         # 19.12 (Nordland: 581 ferry runs lay in Trøndelag's file): a stop outside every border went to the
         # region whose middle was nearer, and for a region of many islands the middle was its last one's.
