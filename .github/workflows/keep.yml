@@ -1,0 +1,39 @@
+name: keep a good copy
+# 23.12 (Sergei: "yes, keep it"): today's checked timetables as a release of their own, so that a bad night can be
+# undone in minutes. Started by hand only. It never touches "latest" and never replaces an earlier copy.
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "First 16 characters of the sha256 of the checked manifest.json"
+        required: true
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Copy the release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WANT: ${{ inputs.manifest }}
+        run: |
+          set -euo pipefail
+          mkdir copy && gh release download latest --dir copy
+          got=$(sha256sum copy/manifest.json | cut -c1-16)
+          [ "$got" = "$WANT" ] || { echo "latest is $got, not the checked $WANT – nothing kept"; exit 1; }
+          python3 -I - copy <<'PY'
+          import hashlib, json, os, sys
+          d = sys.argv[1]; m = json.load(open(os.path.join(d, 'manifest.json')))
+          bad = [r['id'] for r in m['regions'] if not os.path.exists(f"{d}/{r['id']}.zip") or hashlib.sha256(open(f"{d}/{r['id']}.zip", 'rb').read()).hexdigest() != r['sha256']]
+          assert m['regions'] and not bad, f'missing or different: {bad}'
+          print(len(m['regions']), 'regions, every checksum right, built', m['generated'])
+          PY
+          tag="data-$(python3 -I -c "import json;print(json.load(open('copy/manifest.json'))['generated'][:10])")"
+          gh release create "$tag" copy/* --prerelease --latest=false --title "Timetables of ${tag#data-}" --notes "A checked copy to go back to. Not replaced by the nightly build."
+          gh release view "$tag" --json assets --jq '.assets | length'
